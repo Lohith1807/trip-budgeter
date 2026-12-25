@@ -36,8 +36,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Immutable hashed Vite bundles (/assets/*) & static icons: serve Cache-First cleanly
-  if (url.pathname.startsWith('/assets/') || SHELL_ASSETS.includes(url.pathname)) {
+  // Immutable hashed Vite bundles (/assets/*), payment logos & static icons: serve Cache-First
+  if (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/logos/') ||
+    SHELL_ASSETS.includes(url.pathname)
+  ) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached = await cache.match(request);

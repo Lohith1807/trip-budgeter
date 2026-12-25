@@ -5,6 +5,7 @@ import { expensesApi, membersApi, tripsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { ReceiptPreview } from '../components/ReceiptPreview';
+import { PaymentLogo } from '../components/PaymentLogo';
 import { AlertBanner, Avatar, Button, Card, PageHeader, SplitDetailsSkeleton, StatusDot } from '../components/ui';
 import { formatDateShort, formatINR } from '../utils/money';
 import { TRANSACTION_STATUS_META } from '../utils/constants';
@@ -66,7 +67,17 @@ export function ExpenseSplitPage() {
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         title={expense.title}
-        subtitle={`${expense.category} · ${formatDateShort(expense.expenseDate)} · ${expense.paymentMethod}`}
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span>
+              {expense.category} · {formatDateShort(expense.expenseDate)} ·
+            </span>
+            <span className="inline-flex items-center gap-1 text-ink2">
+              <PaymentLogo method={expense.paymentMethod} size={14} />
+              {expense.paymentMethod}
+            </span>
+          </span>
+        }
         actions={
           expense.permissions?.canEdit ? (
             <Link to={`/trips/${tripId}/expenses/${expenseId}/edit`}>

@@ -5,6 +5,7 @@ import { membersApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useConfirm } from '../context/ConfirmContext';
 import { useToast } from '../context/ToastContext';
+import { PaymentLogo } from '../components/PaymentLogo';
 import {
   ActionMenu,
   AlertBanner,
@@ -568,8 +569,14 @@ export function TripMembersPage() {
                           <div key={ex.id} className="flex items-center justify-between gap-3 px-4 py-3">
                             <div className="min-w-0">
                               <div className="truncate text-sm font-medium text-ink">{ex.title}</div>
-                              <div className="mt-0.5 text-xs text-muted">
-                                {formatDateShort(ex.expenseDate)} · {ex.category} · {ex.paymentMethod}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted">
+                                <span>
+                                  {formatDateShort(ex.expenseDate)} · {ex.category} ·
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <PaymentLogo method={ex.paymentMethod} size={13} />
+                                  {ex.paymentMethod}
+                                </span>
                               </div>
                             </div>
                             <div className="shrink-0 text-right">

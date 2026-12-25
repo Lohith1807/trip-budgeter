@@ -4,6 +4,7 @@ import { Compass, Plus } from 'lucide-react';
 import { dashboardApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { SettlementModal } from '../components/SettlementModal';
+import { PaymentLogo } from '../components/PaymentLogo';
 import {
   AlertBanner,
   Button,
@@ -106,14 +107,25 @@ export function DashboardPage() {
                           : `${ps.counterpartyName} has to pay you ${formatINR(ps.amountPaise)}`}
                       </span>
                     </div>
-                    <div className="mt-0.5 pl-4 text-xs text-muted">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 pl-4 text-xs text-muted">
                       {ps.notes ? (
                         <>
-                          {youOwe ? `Paid for ${ps.notes}` : `For ${ps.notes}`} · {ps.tripName}
+                          <span>
+                            {youOwe ? `Paid for ${ps.notes}` : `For ${ps.notes}`} · {ps.tripName}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <PaymentLogo method={ps.paymentMethod} size={13} />
+                            {ps.paymentMethod}
+                          </span>
                         </>
                       ) : (
                         <>
-                          {ps.tripName} · {ps.paymentMethod}
+                          <span>{ps.tripName} ·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <PaymentLogo method={ps.paymentMethod} size={13} />
+                            {ps.paymentMethod}
+                          </span>
                         </>
                       )}
                     </div>
@@ -234,8 +246,10 @@ export function DashboardPage() {
                     >
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium text-ink">{tx.title}</div>
-                        <div className="mt-0.5 truncate text-xs text-muted">
-                          {tx.tripName} · {tx.paymentMethod}
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                          <span className="truncate">{tx.tripName} ·</span>
+                          <PaymentLogo method={tx.paymentMethod} size={13} />
+                          <span className="shrink-0">{tx.paymentMethod}</span>
                         </div>
                       </div>
                       <div className="shrink-0 text-right">

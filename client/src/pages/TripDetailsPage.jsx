@@ -8,6 +8,7 @@ import { useConfirm } from '../context/ConfirmContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { ChartTooltip } from '../components/ChartTooltip';
+import { PaymentLogo } from '../components/PaymentLogo';
 import {
   AlertBanner,
   Badge,
@@ -317,8 +318,11 @@ export function TripDetailsPage() {
                   >
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium text-ink">{e.title}</div>
-                      <div className="mt-0.5 text-xs text-muted">
-                        {e.paymentMethod} · {e.paidBy?.name || 'Member'}
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                        <PaymentLogo method={e.paymentMethod} size={14} />
+                        <span className="truncate">
+                          {e.paymentMethod} · {e.paidBy?.name || 'Member'}
+                        </span>
                       </div>
                     </div>
                     <div className="shrink-0 text-right">

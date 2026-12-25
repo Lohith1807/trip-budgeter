@@ -15,6 +15,7 @@ import { analyticsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useTheme } from '../context/ThemeContext';
 import { ChartTooltip } from '../components/ChartTooltip';
+import { PaymentLogo } from '../components/PaymentLogo';
 import { AlertBanner, AnalyticsSkeleton, Button, Card, PageHeader } from '../components/ui';
 import { formatINR } from '../utils/money';
 
@@ -164,7 +165,10 @@ export function AnalyticsPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {data.paymentMethods.map((pm, idx) => (
               <div key={pm.paymentMethod} className="space-y-1.5">
-                <div className="text-xs text-muted">{pm.paymentMethod}</div>
+                <div className="flex items-center gap-1.5 text-xs text-muted">
+                  <PaymentLogo method={pm.paymentMethod} size={15} />
+                  <span>{pm.paymentMethod}</span>
+                </div>
                 <div className="num font-mono text-lg font-medium text-ink">
                   {formatINR(pm.amountPaise)}
                 </div>
