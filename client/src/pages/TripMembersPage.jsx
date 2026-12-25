@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { BookUser, Eye, Lock, Search, Smartphone, Trash2, Upload, UserPlus, X } from 'lucide-react';
+import { BookUser, Eye, Lock, Search, Trash2, UserPlus, X } from 'lucide-react';
 import { membersApi, tripsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useConfirm } from '../context/ConfirmContext';
@@ -29,7 +29,7 @@ import {
   pluralize,
 } from '../utils/money';
 import { ROLE_LABEL, TRANSACTION_STATUS_META } from '../utils/constants';
-import { formatContactLine, formatPhone, parseVCard } from '../utils/phone';
+import { formatContactLine, formatPhone, normalizePhone } from '../utils/phone';
 
 export function TripMembersPage() {
   const { tripId } = useParams();
@@ -48,11 +48,9 @@ export function TripMembersPage() {
   const [contactsOpen, setContactsOpen] = useState(false);
   const [contactsLoading, setContactsLoading] = useState(false);
   const [savedContacts, setSavedContacts] = useState([]);
-  const [vcfContacts, setVcfContacts] = useState([]);
   const [contactQuery, setContactQuery] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
   const contactBoxRef = useRef(null);
-  const vcfInputRef = useRef(null);
 
   const [selectedOverview, setSelectedOverview] = useState(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
@@ -123,9 +121,11 @@ export function TripMembersPage() {
   };
 
   const supportsDeviceContacts =
-    typeof navigator !== 'undefined' && 'contacts' in navigator && 'select' in navigator.contacts;
+    typeof navigator !== 'undefined' &&
+    'contacts' in navigator &&
+    typeof navigator.contacts?.select === 'function';
 
-  const openContactsPicker = async () => {
+  const openSavedContactsModal = async () => {
     setError('');
     setContactQuery('');
     setContactsOpen(true);
@@ -140,50 +140,32 @@ export function TripMembersPage() {
     }
   };
 
-  const pickFromDeviceContacts = async () => {
-    if (!supportsDeviceContacts) return;
-    try {
-      const picked = await navigator.contacts.select(['name', 'tel', 'email'], { multiple: false });
-      const person = picked?.[0];
-      if (!person) return;
-      const value = person.tel?.[0] || person.email?.[0] || '';
-      if (!value) {
-        toast.info('Selected contact has no phone number or email');
+  const openContactsPicker = async () => {
+    setError('');
+    if (supportsDeviceContacts) {
+      try {
+        const picked = await navigator.contacts.select(['name', 'tel', 'email'], {
+          multiple: false,
+        });
+        const person = picked?.[0];
+        if (!person) return;
+        const rawPhone = person.tel?.[0] || '';
+        const rawEmail = person.email?.[0] || '';
+        const normalized = rawPhone ? normalizePhone(rawPhone) : null;
+        const value = normalized ? formatPhone(normalized) : rawPhone || rawEmail;
+        if (!value) {
+          toast.info('Selected contact has no phone number or email');
+          return;
+        }
+        setContact(value);
+        toast.success(`Selected ${person.name?.[0] || value} — enter their budget to add`);
         return;
-      }
-      setContact(value);
-      setContactsOpen(false);
-      toast.success(`Selected ${person.name?.[0] || value} — enter their budget to add`);
-    } catch (err) {
-      if (err?.name !== 'AbortError') {
-        setError('Could not access phone contacts');
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        // Fall through to past trip contacts modal if browser/OS rejects Contact Picker
       }
     }
-  };
-
-  const handleVcfImport = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = parseVCard(text);
-      if (parsed.length === 0) {
-        toast.info('No phone number or email found in that contact card');
-        return;
-      }
-      if (parsed.length === 1) {
-        const c = parsed[0];
-        setContact(c.phone ? formatPhone(c.phone) : c.email);
-        setContactsOpen(false);
-        toast.success(`Selected ${c.name} — enter their budget to add`);
-        return;
-      }
-      setVcfContacts(parsed);
-      toast.success(`Loaded ${parsed.length} contacts from file`);
-    } catch {
-      toast.info('Unable to read that .vcf contact file');
-    }
+    await openSavedContactsModal();
   };
 
   const selectSuggestedContact = (c) => {
@@ -609,8 +591,10 @@ export function TripMembersPage() {
           >
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-medium text-ink">Add from contacts</h3>
-                <p className="text-xs text-muted">Pick a friend to fill their phone or email</p>
+                <h3 className="text-base font-medium text-ink">Contacts from past trips</h3>
+                <p className="text-xs text-muted">
+                  Pick a friend you travelled with, or type any phone/email directly
+                </p>
               </div>
               <button
                 type="button"
@@ -621,35 +605,10 @@ export function TripMembersPage() {
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              {supportsDeviceContacts && (
-                <Button type="button" size="sm" onClick={pickFromDeviceContacts}>
-                  <Smartphone className="h-3.5 w-3.5" />
-                  Phone contacts
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => vcfInputRef.current?.click()}
-              >
-                <Upload className="h-3.5 w-3.5 text-muted" />
-                Import .vcf card
-              </Button>
-              <input
-                ref={vcfInputRef}
-                type="file"
-                accept=".vcf,text/vcard"
-                className="hidden"
-                onChange={handleVcfImport}
-              />
-            </div>
-
             {!supportsDeviceContacts && (
               <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-muted">
-                Direct phone contact picker requires HTTPS or localhost. Pick a past trip contact
-                below or import a <span className="font-mono">.vcf</span> contact card.
+                This browser does not allow opening phone contacts directly (supported in Chrome on
+                Android). Choose a past trip contact below or type their phone number.
               </p>
             )}
 
@@ -669,22 +628,21 @@ export function TripMembersPage() {
             ) : (
               (() => {
                 const q = contactQuery.trim().toLowerCase();
-                const merged = [
-                  ...vcfContacts.map((c, i) => ({ ...c, key: `vcf-${i}`, source: 'Imported' })),
-                  ...savedContacts.map((c) => ({
+                const merged = savedContacts
+                  .map((c) => ({
                     ...c,
                     key: c.userId,
                     source: c.tripNames?.length ? c.tripNames.slice(0, 2).join(', ') : 'Past trip',
-                  })),
-                ].filter((c) => {
-                  if (!q) return true;
-                  return (
-                    c.name.toLowerCase().includes(q) ||
-                    (c.phone || '').replace(/\s+/g, '').toLowerCase().includes(q.replace(/\s+/g, '')) ||
-                    (c.email || '').toLowerCase().includes(q) ||
-                    (c.tripNames || []).some((tn) => tn.toLowerCase().includes(q))
-                  );
-                });
+                  }))
+                  .filter((c) => {
+                    if (!q) return true;
+                    return (
+                      c.name.toLowerCase().includes(q) ||
+                      (c.phone || '').replace(/\s+/g, '').toLowerCase().includes(q.replace(/\s+/g, '')) ||
+                      (c.email || '').toLowerCase().includes(q) ||
+                      (c.tripNames || []).some((tn) => tn.toLowerCase().includes(q))
+                    );
+                  });
 
                 if (merged.length === 0) {
                   return (
