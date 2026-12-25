@@ -8,7 +8,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(5000),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/tripsplit'),
-  JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters').default(
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters').default(
     'dev-only-change-me-tripsplit-secret-key-min-32-chars'
   ),
   JWT_ISSUER: z.string().min(1).default('tripsplit-api'),
@@ -18,9 +18,9 @@ const envSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  STORAGE_PROVIDER: z.enum(['local', 'cloudinary', 's3']).default('local'),
+  STORAGE_PROVIDER: z.enum(['mongodb', 'local', 'cloudinary', 's3']).default('mongodb'),
   UPLOAD_DIR: z.string().default('uploads'),
-  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024),
+  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
   CLOUDINARY_CLOUD_NAME: z.string().optional().default(''),
   CLOUDINARY_API_KEY: z.string().optional().default(''),
   CLOUDINARY_API_SECRET: z.string().optional().default(''),

@@ -4,6 +4,7 @@ import { Pencil } from 'lucide-react';
 import { expensesApi, membersApi, tripsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useToast } from '../context/ToastContext';
+import { ReceiptPreview } from '../components/ReceiptPreview';
 import { AlertBanner, Avatar, Button, Card, PageHeader, SplitDetailsSkeleton, StatusDot } from '../components/ui';
 import { formatDateShort, formatINR } from '../utils/money';
 import { TRANSACTION_STATUS_META } from '../utils/constants';
@@ -112,6 +113,8 @@ export function ExpenseSplitPage() {
             ))}
           </div>
         )}
+
+        {expense.receipt && <ReceiptPreview receipt={expense.receipt} />}
       </Card>
 
       <Card className="overflow-hidden">

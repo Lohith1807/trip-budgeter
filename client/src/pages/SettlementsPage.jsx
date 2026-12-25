@@ -6,6 +6,7 @@ import { getApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PaymentLogo } from '../components/PaymentLogo';
+import { ReceiptPreview } from '../components/ReceiptPreview';
 import { SettlementModal } from '../components/SettlementModal';
 import {
   AlertBanner,
@@ -513,6 +514,8 @@ export function SettlementsPage() {
                 <p className="text-xs text-ink2">{selectedPayment.notes}</p>
               )}
             </div>
+
+            {selectedPayment.receipt && <ReceiptPreview receipt={selectedPayment.receipt} />}
 
             {selectedPayment.splits?.length > 0 && (
               <div className="space-y-2">

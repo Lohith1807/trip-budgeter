@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import fs from 'fs/promises';
+import path from 'path';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { authenticate } from '../../middleware/auth.js';
@@ -13,6 +15,7 @@ import { Settlement } from '../settlements/settlement.model.js';
 import { TripMember } from '../members/member.model.js';
 import { computeSplits } from '../splits/split.service.js';
 import { withTransaction, sessionOpts, createSessionOpts } from '../../config/db.js';
+import { env } from '../../config/env.js';
 import { recordAudit } from '../../integrations/audit.js';
 import { storeReceiptFile } from '../../integrations/storage.js';
 import { parseInrToPaise } from '../../utils/money.js';
@@ -509,16 +512,26 @@ router.post(
     const { expense } = await loadAuthorizedExpense(req);
     const stored = await storeReceiptFile(req.file);
 
+    const receiptId = new mongoose.Types.ObjectId();
+    const url = stored.provider === 'mongodb' ? `/api/v1/receipts/${receiptId}` : stored.url;
+
     const receipt = await Receipt.create({
+      _id: receiptId,
       tripId: expense.tripId,
       expenseId: expense._id,
       uploadedBy: req.user.id,
       ...stored,
+      url,
       ocrConfirmedByUser: req.body?.ocrConfirmedByUser === 'true',
     });
 
+    const previousReceiptId = expense.receiptId;
     expense.receiptId = receipt._id;
     await expense.save();
+
+    if (previousReceiptId) {
+      await Receipt.deleteOne({ _id: previousReceiptId }).catch(() => {});
+    }
 
     await recordAudit({
       tripId: expense.tripId,
@@ -541,8 +554,68 @@ router.post(
           provider: receipt.provider,
         },
       },
-      { status: 201, message: 'Receipt uploaded' }
+      { status: 201, message: 'Receipt compressed and uploaded' }
     );
+  })
+);
+
+// GET /api/v1/receipts/:receiptId — authenticated stream of MongoDB/local stored receipts
+router.get(
+  '/receipts/:receiptId',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const { receiptId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(receiptId)) {
+      throw Errors.badRequest('Invalid receipt ID');
+    }
+
+    const receipt = await Receipt.findById(receiptId).select('+data').lean();
+    if (!receipt) throw Errors.notFound('Receipt not found');
+
+    const membership = await TripMember.findOne({
+      tripId: receipt.tripId,
+      userId: req.user.id,
+    }).lean();
+    if (!membership) throw Errors.forbidden('You do not have access to this receipt');
+
+    // Enforce individual expense privacy rule for regular members
+    if (ROLE_RANK[membership.role] < ROLE_RANK.ADMIN) {
+      const expense = await Expense.findById(receipt.expenseId).select('paidBy createdBy').lean();
+      const isCreatorOrPayer =
+        expense &&
+        (String(expense.paidBy) === req.user.id || String(expense.createdBy) === req.user.id);
+      if (!isCreatorOrPayer) {
+        const split = await ExpenseSplit.findOne({
+          expenseId: receipt.expenseId,
+          userId: req.user.id,
+        }).lean();
+        if (!split) throw Errors.forbidden('You do not have access to this receipt');
+      }
+    }
+
+    if (receipt.provider === 'mongodb' && receipt.data) {
+      const buf = Buffer.isBuffer(receipt.data)
+        ? receipt.data
+        : Buffer.from(receipt.data.buffer || receipt.data);
+      res.setHeader('Content-Type', receipt.mimeType || 'image/webp');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.setHeader('Content-Disposition', 'inline');
+      return res.send(buf);
+    }
+
+    if (receipt.provider === 'local' && receipt.storageKey) {
+      const filePath = path.resolve(env.UPLOAD_DIR, path.basename(receipt.storageKey));
+      const buf = await fs.readFile(filePath);
+      res.setHeader('Content-Type', receipt.mimeType || 'application/octet-stream');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      return res.send(buf);
+    }
+
+    if (receipt.url && /^https?:\/\//i.test(receipt.url)) {
+      return res.redirect(receipt.url);
+    }
+
+    throw Errors.notFound('Receipt file data is unavailable');
   })
 );
 

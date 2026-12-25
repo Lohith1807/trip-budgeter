@@ -548,4 +548,62 @@ describe('TripSplit Full-Stack API Integration (Stateless JWT + MongoDB Transact
     expect(contactsRes.status).toBe(200);
     expect(contactsRes.body.data.contacts.some((c) => c.phone === '+919876543210')).toBe(true);
   });
+
+  it('compresses uploaded receipt images to WebP, stores in MongoDB, and enforces member access', async () => {
+    const { default: sharp } = await import('sharp');
+    const owner = await registerAndToken('Receipt Owner', 'receipt-owner@trip.com');
+    const outsider = await registerAndToken('Receipt Outsider', 'receipt-outsider@trip.com');
+
+    const tripRes = await request(app)
+      .post('/api/v1/trips')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Receipt Trip', budgetPaise: 200000, startDate: '2026-12-25', endDate: '2026-12-27' });
+    const tripId = tripRes.body.data.trip.id;
+
+    const expRes = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        tripId,
+        title: 'Toll Receipt',
+        amountPaise: 12000,
+        category: 'Transport',
+        paymentMethod: 'Cash',
+        paidBy: owner.user.id,
+        expenseDate: '2026-12-25',
+        splitType: 'INDIVIDUAL',
+        participantIds: [owner.user.id],
+      });
+    const expenseId = expRes.body.data.expense.id;
+
+    const samplePng = await sharp({
+      create: { width: 2000, height: 1500, channels: 3, background: { r: 15, g: 118, b: 110 } },
+    })
+      .png()
+      .toBuffer();
+
+    const uploadRes = await request(app)
+      .post(`/api/v1/expenses/${expenseId}/receipt`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .attach('receipt', samplePng, { filename: 'toll.png', contentType: 'image/png' });
+
+    expect(uploadRes.status).toBe(201);
+    const receipt = uploadRes.body.data.receipt;
+    expect(receipt.provider).toBe('mongodb');
+    expect(receipt.mimeType).toBe('image/webp');
+    expect(receipt.sizeBytes).toBeLessThan(samplePng.length);
+
+    // Owner can stream the stored WebP image
+    const fetchOwner = await request(app)
+      .get(receipt.url)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(fetchOwner.status).toBe(200);
+    expect(fetchOwner.headers['content-type']).toContain('image/webp');
+
+    // Outsider cannot read receipt
+    const fetchOutsider = await request(app)
+      .get(receipt.url)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(fetchOutsider.status).toBe(403);
+  });
 });

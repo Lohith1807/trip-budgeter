@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Upload, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Button, Card, DatePicker, Input, Select, Avatar, AlertBanner } from './ui';
 import { PaymentLogo } from './PaymentLogo';
+import { compressReceiptFile, formatBytes } from '../utils/imageCompress';
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, SPLIT_TYPES } from '../utils/constants';
 import { formatINR, paiseToInput, parseInrInputToPaise } from '../utils/money';
 
@@ -245,13 +246,22 @@ export function ExpenseForm({
             <div className="truncate text-sm font-medium text-ink">
               {receiptFile ? receiptFile.name : 'Attach receipt'}
             </div>
-            <div className="text-xs text-muted">JPG, PNG, WebP or PDF · max 5 MB</div>
+            <div className="text-xs text-muted">
+              {receiptFile
+                ? `Ready (${formatBytes(receiptFile.size)}) · compressed automatically`
+                : 'JPG, PNG, WebP or PDF · compressed before saving to MongoDB'}
+            </div>
           </div>
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp,application/pdf"
             className="hidden"
-            onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+            onChange={async (e) => {
+              const raw = e.target.files?.[0];
+              if (!raw) return setReceiptFile(null);
+              const prepared = await compressReceiptFile(raw);
+              setReceiptFile(prepared);
+            }}
           />
         </label>
       </Card>
