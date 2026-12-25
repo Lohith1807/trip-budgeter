@@ -68,12 +68,14 @@ export function ExpenseSplitPage() {
         title={expense.title}
         subtitle={`${expense.category} · ${formatDateShort(expense.expenseDate)} · ${expense.paymentMethod}`}
         actions={
-          <Link to={`/trips/${tripId}/expenses/${expenseId}/edit`}>
-            <Button variant="secondary" size="sm">
-              <Pencil className="h-4 w-4 text-muted" />
-              Edit
-            </Button>
-          </Link>
+          expense.permissions?.canEdit ? (
+            <Link to={`/trips/${tripId}/expenses/${expenseId}/edit`}>
+              <Button variant="secondary" size="sm">
+                <Pencil className="h-4 w-4 text-muted" />
+                Edit
+              </Button>
+            </Link>
+          ) : null
         }
       />
 

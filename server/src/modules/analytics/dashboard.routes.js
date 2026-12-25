@@ -4,8 +4,10 @@ import { asyncHandler, sendSuccess } from '../../utils/response.js';
 import { TripMember } from '../members/member.model.js';
 import { Trip } from '../trips/trip.model.js';
 import { Expense } from '../expenses/expense.model.js';
+import { ExpenseSplit } from '../splits/split.model.js';
 import { Settlement } from '../settlements/settlement.model.js';
 import { buildBudgetSummary } from '../trips/trip.routes.js';
+import { ROLE_RANK } from '../../utils/constants.js';
 
 const router = Router();
 
@@ -17,8 +19,49 @@ router.get(
     const memberships = await TripMember.find({ userId: req.user.id }).lean();
     const tripIds = memberships.map((m) => m.tripId);
     const roleMap = new Map(memberships.map((m) => [String(m.tripId), m.role]));
+    const adminTripIds = memberships
+      .filter((m) => ROLE_RANK[m.role] >= ROLE_RANK.ADMIN)
+      .map((m) => m.tripId);
+    const memberOnlyTripIds = memberships
+      .filter((m) => ROLE_RANK[m.role] < ROLE_RANK.ADMIN)
+      .map((m) => m.tripId);
 
     const trips = await Trip.find({ _id: { $in: tripIds } }).sort({ startDate: 1 }).lean();
+
+    const mySplitIds = memberOnlyTripIds.length
+      ? await ExpenseSplit.find({
+          tripId: { $in: memberOnlyTripIds },
+          userId: req.user.id,
+        }).distinct('expenseId')
+      : [];
+
+    const recentExpenseFilter =
+      tripIds.length === 0
+        ? { _id: null }
+        : memberOnlyTripIds.length === 0
+          ? { tripId: { $in: adminTripIds } }
+          : adminTripIds.length === 0
+            ? {
+                tripId: { $in: memberOnlyTripIds },
+                $or: [
+                  { paidBy: req.user.id },
+                  { createdBy: req.user.id },
+                  { _id: { $in: mySplitIds } },
+                ],
+              }
+            : {
+                $or: [
+                  { tripId: { $in: adminTripIds } },
+                  {
+                    tripId: { $in: memberOnlyTripIds },
+                    $or: [
+                      { paidBy: req.user.id },
+                      { createdBy: req.user.id },
+                      { _id: { $in: mySplitIds } },
+                    ],
+                  },
+                ],
+              };
 
     const [spentAgg, memberAgg, recentExpenses, openSettlements] = await Promise.all([
       Expense.aggregate([
@@ -29,7 +72,7 @@ router.get(
         { $match: { tripId: { $in: tripIds } } },
         { $group: { _id: '$tripId', count: { $sum: 1 } } },
       ]),
-      Expense.find({ tripId: { $in: tripIds } })
+      Expense.find(recentExpenseFilter)
         .populate('paidBy', 'name')
         .populate('tripId', 'name')
         .sort({ expenseDate: -1, createdAt: -1 })

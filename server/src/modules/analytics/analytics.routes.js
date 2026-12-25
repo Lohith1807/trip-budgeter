@@ -3,10 +3,12 @@ import { authenticate } from '../../middleware/auth.js';
 import { requireTripRole } from '../../middleware/authorize.js';
 import { asyncHandler, sendSuccess } from '../../utils/response.js';
 import { Expense } from '../expenses/expense.model.js';
+import { ExpenseSplit } from '../splits/split.model.js';
 import { Settlement } from '../settlements/settlement.model.js';
 import { buildBudgetSummary } from '../trips/trip.routes.js';
 import { computeTripBalances } from '../splits/split.service.js';
 import { formatPaiseDecimal } from '../../utils/money.js';
+import { ROLE_RANK } from '../../utils/constants.js';
 
 const router = Router();
 
@@ -38,10 +40,13 @@ async function computeAnalytics(trip) {
     byMethod.set(e.paymentMethod, (byMethod.get(e.paymentMethod) || 0) + e.amountPaise);
   }
 
+  const calcSharePercent = (part, total) =>
+    total > 0 ? Number((BigInt(part) * 100n + BigInt(total) / 2n) / BigInt(total)) : 0;
+
   const summary = buildBudgetSummary(trip.budgetPaise, spentPaise);
   const thresholds = [75, 90, 100].map((threshold) => ({
     threshold,
-    targetPaise: Math.round((trip.budgetPaise * threshold) / 100),
+    targetPaise: Number((BigInt(trip.budgetPaise) * BigInt(threshold)) / 100n),
     reached: summary.usagePercent >= threshold,
   }));
 
@@ -57,7 +62,7 @@ async function computeAnalytics(trip) {
       .map(([category, amountPaise]) => ({
         category,
         amountPaise,
-        percent: spentPaise > 0 ? Math.round((amountPaise / spentPaise) * 100) : 0,
+        percent: calcSharePercent(amountPaise, spentPaise),
       }))
       .sort((a, b) => b.amountPaise - a.amountPaise),
     daily: [...byDaily.entries()]
@@ -67,7 +72,7 @@ async function computeAnalytics(trip) {
       .map(([paymentMethod, amountPaise]) => ({
         paymentMethod,
         amountPaise,
-        percent: spentPaise > 0 ? Math.round((amountPaise / spentPaise) * 100) : 0,
+        percent: calcSharePercent(amountPaise, spentPaise),
       }))
       .sort((a, b) => b.amountPaise - a.amountPaise),
     members: balanceData.balances,
@@ -118,8 +123,20 @@ router.get(
   authenticate,
   requireTripRole('MEMBER'),
   asyncHandler(async (req, res) => {
-    const expenses = await Expense.find({ tripId: req.trip._id })
-      .populate('paidBy', 'name email')
+    const filter = { tripId: req.trip._id };
+    if (ROLE_RANK[req.membership.role] < ROLE_RANK.ADMIN) {
+      const sharedIds = await ExpenseSplit.find({
+        tripId: req.trip._id,
+        userId: req.user.id,
+      }).distinct('expenseId');
+      filter.$or = [
+        { paidBy: req.user.id },
+        { createdBy: req.user.id },
+        { _id: { $in: sharedIds } },
+      ];
+    }
+    const expenses = await Expense.find(filter)
+      .populate('paidBy', 'name')
       .sort({ expenseDate: 1 })
       .lean();
 

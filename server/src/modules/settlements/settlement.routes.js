@@ -80,9 +80,9 @@ function serializeSettlement(st, viewer = null) {
       counterpartyPhone: counterparty?.phone || '',
       counterpartyUpiHandle: counterparty?.upiHandle || '',
       permissions: {
-        canMarkPaid: isOpen && (isPayer || isOwner),
-        canConfirm: isOpen && (isReceiver || isOwner),
-        canReject: isOpen && (isReceiver || isOwner),
+        canMarkPaid: isOpen && (isPayer || (isOwner && !isReceiver)),
+        canConfirm: isOpen && (isReceiver || (isOwner && !isPayer)),
+        canReject: isOpen && (isReceiver || (isOwner && !isPayer)),
       },
     };
   }
@@ -292,7 +292,7 @@ router.patch(
     const isOwner = ROLE_RANK[member.role] >= ROLE_RANK.OWNER;
 
     if (req.body.action === 'MARK_PAID') {
-      if (!isPayer && !isOwner) {
+      if (!isPayer && !(isOwner && !isReceiver)) {
         throw Errors.forbidden('Only the paying member or trip OWNER can mark this as paid');
       }
       st.status = 'USER_REPORTED';
@@ -324,7 +324,7 @@ router.patch(
       );
     }
 
-    if (!isReceiver && !isOwner) {
+    if (!isReceiver && !(isOwner && !isPayer)) {
       throw Errors.forbidden('Only the receiving member or trip OWNER can confirm/reject a repayment');
     }
 

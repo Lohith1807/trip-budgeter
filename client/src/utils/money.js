@@ -22,13 +22,6 @@ export function paiseToInput(paise = 0) {
   return rem === '00' ? String(rupees) : `${rupees}.${rem}`;
 }
 
-export function parseInrInputToPaise(str) {
-  const clean = String(str ?? '').trim().replace(/[₹,\s]/g, '');
-  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(clean);
-  if (!m) return null;
-  return Number.parseInt(m[1], 10) * 100 + Number.parseInt((m[2] || '').padEnd(2, '0'), 10);
-}
-
 export function formatDateShort(dateStr) {
   if (!dateStr) return '';
   return new Date(dateStr).toLocaleDateString('en-IN', {

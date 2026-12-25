@@ -198,14 +198,12 @@ export function ExpensesPage() {
                         <div className="mt-0.5 text-xs text-muted">
                           {formatDateShort(e.expenseDate)}
                           {e.receipt && (
-                            <a
-                              href={e.receipt.url}
-                              target="_blank"
-                              rel="noreferrer"
+                            <Link
+                              to={`/trips/${tripId}/expenses/${e.id}/split`}
                               className="ml-2 text-brand hover:underline"
                             >
                               Receipt
-                            </a>
+                            </Link>
                           )}
                         </div>
                       </td>

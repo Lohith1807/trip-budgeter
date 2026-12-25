@@ -11,7 +11,7 @@ import { ExpenseSplit } from './split.model.js';
 import { computeSplits, computeTripBalances } from './split.service.js';
 import { withTransaction, sessionOpts, createSessionOpts } from '../../config/db.js';
 import { recordAudit } from '../../integrations/audit.js';
-import { SPLIT_TYPES } from '../../utils/constants.js';
+import { ROLE_RANK, SPLIT_TYPES } from '../../utils/constants.js';
 
 const router = Router();
 
@@ -45,6 +45,13 @@ router.post(
 
     const membership = await TripMember.findOne({ tripId: expense.tripId, userId: req.user.id }).lean();
     if (!membership) throw Errors.forbidden('You are not a member of this trip');
+
+    const isCreatorOrPayer =
+      String(expense.createdBy) === req.user.id || String(expense.paidBy) === req.user.id;
+    const isAdmin = ROLE_RANK[membership.role] >= ROLE_RANK.ADMIN;
+    if (!isCreatorOrPayer && !isAdmin) {
+      throw Errors.forbidden('Only the expense creator, payer, or trip ADMIN/OWNER can update splits');
+    }
 
     const members = await TripMember.find({ tripId: expense.tripId }).lean();
     const memberIdSet = new Set(members.map((m) => String(m.userId)));

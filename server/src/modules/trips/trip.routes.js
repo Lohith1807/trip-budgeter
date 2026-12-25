@@ -12,7 +12,7 @@ import { Settlement } from '../settlements/settlement.model.js';
 import { withTransaction, sessionOpts } from '../../config/db.js';
 import { recordAudit } from '../../integrations/audit.js';
 import { calcUsagePercent, parseInrToPaise } from '../../utils/money.js';
-import { BUDGET_THRESHOLDS, TRIP_ROLES, TRIP_STATUSES } from '../../utils/constants.js';
+import { BUDGET_THRESHOLDS, ROLE_RANK, TRIP_ROLES, TRIP_STATUSES } from '../../utils/constants.js';
 
 const router = Router();
 
@@ -324,14 +324,27 @@ router.get(
   authenticate,
   requireTripRole('MEMBER'),
   asyncHandler(async (req, res) => {
+    const recentFilter = { tripId: req.trip._id };
+    if (ROLE_RANK[req.membership.role] < ROLE_RANK.ADMIN) {
+      const sharedIds = await ExpenseSplit.find({
+        tripId: req.trip._id,
+        userId: req.user.id,
+      }).distinct('expenseId');
+      recentFilter.$or = [
+        { paidBy: req.user.id },
+        { createdBy: req.user.id },
+        { _id: { $in: sharedIds } },
+      ];
+    }
+
     const [spentAgg, memberCount, recentExpenses] = await Promise.all([
       Expense.aggregate([
         { $match: { tripId: req.trip._id, status: { $ne: 'REJECTED' } } },
         { $group: { _id: null, spentPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
       ]),
       TripMember.countDocuments({ tripId: req.trip._id }),
-      Expense.find({ tripId: req.trip._id })
-        .populate('paidBy', 'name email')
+      Expense.find(recentFilter)
+        .populate('paidBy', 'name')
         .sort({ expenseDate: -1, createdAt: -1 })
         .limit(5)
         .lean(),
