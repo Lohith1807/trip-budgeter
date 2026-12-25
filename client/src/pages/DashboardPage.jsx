@@ -151,46 +151,68 @@ export function DashboardPage() {
                 View all
               </Link>
             </div>
-            <Card className="divide-y divide-line overflow-hidden">
-              {data.trips.slice(0, 5).map((t) => {
-                const statusDot =
-                  t.status === 'COMPLETED'
-                    ? { label: 'Completed', dot: '#15803d' }
-                    : t.usagePercent >= 90
+            {(data.activeTripCards || []).length === 0 ? (
+              <Card className="flex flex-col items-center justify-center gap-4 p-8 text-center">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-ink">No active trips</p>
+                  <p className="text-xs text-muted">
+                    Start a new trip or check your past trips
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Link to="/trips/new">
+                    <Button size="sm">
+                      <Plus className="h-4 w-4" />
+                      Add a trip
+                    </Button>
+                  </Link>
+                  <Link to="/trips?status=COMPLETED">
+                    <Button variant="secondary" size="sm">
+                      View past trips
+                    </Button>
+                  </Link>
+                </div>
+              </Card>
+            ) : (
+              <Card className="divide-y divide-line overflow-hidden">
+                {(data.activeTripCards || []).slice(0, 5).map((t) => {
+                  const statusDot =
+                    t.usagePercent >= 90
                       ? { label: `${t.usagePercent}% used`, dot: '#dc2626' }
                       : t.usagePercent >= 75
                         ? { label: `${t.usagePercent}% used`, dot: '#b45309' }
                         : { label: `${t.usagePercent}% used`, dot: '#15803d' };
-                return (
-                  <Link
-                    key={t.id}
-                    to={`/trips/${t.id}`}
-                    className="block space-y-3 p-4 transition-colors duration-150 ease-calm hover:bg-subtle/60 sm:p-5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-ink">{t.name}</div>
-                        <div className="mt-0.5 text-xs text-muted">
-                          {formatDateShort(t.startDate)} – {formatDateShort(t.endDate)} ·{' '}
-                          {pluralize(t.memberCount, 'member')}
+                  return (
+                    <Link
+                      key={t.id}
+                      to={`/trips/${t.id}`}
+                      className="block space-y-3 p-4 transition-colors duration-150 ease-calm hover:bg-subtle/60 sm:p-5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium text-ink">{t.name}</div>
+                          <div className="mt-0.5 text-xs text-muted">
+                            {formatDateShort(t.startDate)} – {formatDateShort(t.endDate)} ·{' '}
+                            {pluralize(t.memberCount, 'member')}
+                          </div>
                         </div>
+                        <StatusDot label={statusDot.label} dot={statusDot.dot} />
                       </div>
-                      <StatusDot label={statusDot.label} dot={statusDot.dot} />
-                    </div>
-                    <ProgressBar percent={t.usagePercent} />
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="num font-mono text-ink">
-                        {formatINR(t.spentPaise)}{' '}
-                        <span className="text-muted">of {formatINR(t.budgetPaise)}</span>
-                      </span>
-                      <span className="num font-mono text-muted">
-                        {formatINR(t.remainingPaise)} left
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </Card>
+                      <ProgressBar percent={t.usagePercent} />
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="num font-mono text-ink">
+                          {formatINR(t.spentPaise)}{' '}
+                          <span className="text-muted">of {formatINR(t.budgetPaise)}</span>
+                        </span>
+                        <span className="num font-mono text-muted">
+                          {formatINR(t.remainingPaise)} left
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </Card>
+            )}
           </div>
 
           <div className="min-w-0 space-y-3 lg:col-span-5">

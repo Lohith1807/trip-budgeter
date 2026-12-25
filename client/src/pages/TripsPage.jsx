@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Compass, Plus } from 'lucide-react';
 import { tripsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
@@ -18,11 +18,22 @@ import { formatDateShort, formatINR, pluralize } from '../utils/money';
 import { ROLE_LABEL } from '../utils/constants';
 
 export function TripsPage() {
-  const [filter, setFilter] = useState('ALL');
-  const initialTrips = tripsApi.peekList(undefined);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialStatus = ['ALL', 'ACTIVE', 'COMPLETED'].includes(searchParams.get('status'))
+    ? searchParams.get('status')
+    : 'ALL';
+  const [filter, setFilter] = useState(initialStatus);
+  const initialParams = initialStatus === 'ALL' ? undefined : { status: initialStatus };
+  const initialTrips = tripsApi.peekList(initialParams);
   const [trips, setTrips] = useState(initialTrips || []);
   const [loading, setLoading] = useState(!initialTrips);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const qStatus = searchParams.get('status');
+    const next = ['ALL', 'ACTIVE', 'COMPLETED'].includes(qStatus) ? qStatus : 'ALL';
+    if (next !== filter) setFilter(next);
+  }, [searchParams]);
 
   useEffect(() => {
     const params = filter === 'ALL' ? undefined : { status: filter };
@@ -69,7 +80,10 @@ export function TripsPage() {
           <button
             key={tab}
             type="button"
-            onClick={() => setFilter(tab)}
+            onClick={() => {
+              setFilter(tab);
+              setSearchParams(tab === 'ALL' ? {} : { status: tab }, { replace: true });
+            }}
             className={`h-8 rounded-lg border px-3 text-xs font-medium transition-colors duration-150 ease-calm ${
               filter === tab
                 ? 'border-line bg-subtle text-ink'

@@ -29,6 +29,8 @@ router.get(
         utilizationPercent: 0,
         warnings: [],
         upcomingTrips: [],
+        activeTripCards: [],
+        completedTrips: 0,
         trips: [],
         pendingSettlements: [],
         recentTransactions: [],
@@ -133,19 +135,20 @@ router.get(
       };
     });
 
-    const upcomingTrips = tripCards.filter(
-      (t) => t.status === 'ACTIVE' && new Date(t.endDate) >= now
-    );
+    const activeTripCards = tripCards.filter((t) => t.status === 'ACTIVE');
+    const upcomingTrips = activeTripCards.filter((t) => new Date(t.endDate) >= now);
 
     sendSuccess(res, {
       totalTrips: trips.length,
       activeTrips,
+      completedTrips: trips.length - activeTrips,
       totalBudgetPaise,
       totalSpentPaise,
       remainingBudgetPaise: totalBudgetPaise - totalSpentPaise,
       utilizationPercent: totalBudgetPaise > 0 ? Math.floor((totalSpentPaise * 100) / totalBudgetPaise) : 0,
       warnings,
       upcomingTrips,
+      activeTripCards,
       trips: tripCards,
       pendingSettlements: openSettlements.map((st) => {
         const isPayer = String(st.fromUserId?._id || st.fromUserId) === req.user.id;
