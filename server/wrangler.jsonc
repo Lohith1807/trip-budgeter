@@ -26,6 +26,7 @@
     "JWT_EXPIRES_IN": "2h",
     "STORAGE_PROVIDER": "mongodb",
     "MAX_UPLOAD_BYTES": "10485760",
-    "CORS_ORIGIN": "https://tripbudgeter.vercel.app,https://tripbudget-sigma.vercel.app,http://localhost:5173"
+    "CORS_ORIGIN": "https://tripbudgeter.vercel.app,https://tripbudget-sigma.vercel.app,http://localhost:5173",
+    "TURNSTILE_HOSTNAMES": "tripbudgeter.vercel.app,tripbudget-sigma.vercel.app"
   }
 }

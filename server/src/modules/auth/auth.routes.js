@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.js';
 import { authLimiter } from '../../middleware/rateLimit.js';
+import { verifyTurnstile } from '../../middleware/turnstile.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler, sendSuccess } from '../../utils/response.js';
 import { registerSchema, loginSchema, updateProfileSchema, changePasswordSchema } from './auth.validation.js';
@@ -22,6 +23,7 @@ router.post(
   '/login',
   authLimiter,
   validate({ body: loginSchema }),
+  verifyTurnstile('login'),
   asyncHandler(async (req, res) => {
     const data = await authService.loginUser(req.body);
     sendSuccess(res, data, { message: 'Signed in successfully' });

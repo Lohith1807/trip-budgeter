@@ -20,6 +20,8 @@ export const loginSchema = z
     email: z.string().trim().min(1).max(120).optional(),
     phone: z.string().trim().min(1).max(30).optional(),
     password: z.string().min(1),
+    turnstileToken: z.string().trim().max(2048).optional(),
+    'cf-turnstile-response': z.string().trim().max(2048).optional(),
   })
   .refine((d) => Boolean(d.identifier || d.email || d.phone), {
     message: 'Enter your phone number or email',

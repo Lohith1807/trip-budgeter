@@ -32,6 +32,8 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().optional().default(''),
   CLOUDINARY_API_KEY: z.string().optional().default(''),
   CLOUDINARY_API_SECRET: z.string().optional().default(''),
+  TURNSTILE_SECRET_KEY: z.string().optional().default(''),
+  TURNSTILE_HOSTNAMES: z.string().optional().default(''),
 });
 
 const rawProcessEnv = typeof process !== 'undefined' && process.env ? process.env : {};

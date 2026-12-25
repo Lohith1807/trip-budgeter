@@ -10,6 +10,8 @@ const SENSITIVE_KEYS = new Set([
   'jwtSecret',
   'authorization',
   'cookie',
+  'turnstileToken',
+  'cf-turnstile-response',
 ]);
 
 const LEVEL_RANK = {
