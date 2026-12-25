@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -18,7 +18,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { tripsApi } from '../api/endpoints';
-import { Avatar } from '../components/ui';
+import { Avatar, DashboardSkeleton } from '../components/ui';
 import { formatContactLine, formatPhone } from '../utils/phone';
 
 export function AppLayout() {
@@ -287,7 +287,9 @@ export function AppLayout() {
 
         <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain">
           <div className="mx-auto w-full max-w-[1440px] px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
-            <Outlet />
+            <Suspense fallback={<DashboardSkeleton />}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
 

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { Button } from '../components/ui';
+import { Button, FormSkeleton } from '../components/ui';
 
 export function AuthLayout() {
   const { pathname } = useLocation();
@@ -119,7 +119,9 @@ export function AuthLayout() {
             <span className="text-base font-medium tracking-tight text-ink">TripSplit</span>
           </div>
           <div className="w-full max-w-sm">
-            <Outlet />
+            <Suspense fallback={<FormSkeleton fields={2} />}>
+              <Outlet />
+            </Suspense>
           </div>
         </div>
         </div>
