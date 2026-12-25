@@ -1,13 +1,13 @@
 import http from 'node:http';
-import { env as workerEnv } from 'cloudflare:workers';
+import { DurableObject, env as workerEnv } from 'cloudflare:workers';
 import { httpServerHandler } from 'cloudflare:node';
+import mongoose from 'mongoose';
 import { assertValidProductionEnv, syncWorkerEnv } from './config/env.js';
-import { connectDB, disconnectDB } from './config/db.js';
+import { connectDB } from './config/db.js';
 import { createApp } from './app.js';
 
-let app = null;
-let nodeHandler = null;
-let dbLock = Promise.resolve();
+let edgeApp = null;
+let edgeHandler = null;
 
 function buildCorsHeaders(request, activeEnv) {
   const origin = request.headers.get('Origin');
@@ -25,12 +25,66 @@ function buildCorsHeaders(request, activeEnv) {
   return {};
 }
 
-// Serialize DB-backed invocations within an isolate so Mongoose's global connection
-// and workerd request-scoped sockets never overlap or disconnect mid-query.
-function runExclusiveDb(work) {
-  const next = dbLock.then(work, work);
-  dbLock = next.catch(() => {});
-  return next;
+/**
+ * Stateless Express API runner inside a SQLite-backed Durable Object pinned to `apac`
+ * (near MongoDB Atlas Mumbai) so Mongoose reuses a warm persistent TCP connection pool
+ * across requests instead of redoing TLS/SRV/SCRAM handshakes on every request.
+ * Zero user/session state is stored in the DO; MongoDB remains the source of truth.
+ */
+export class MongoApiRuntime extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.app = null;
+    this.nodeHandler = null;
+    this.connectPromise = null;
+  }
+
+  async ensureDb(activeEnv) {
+    if (mongoose.connection.readyState === 1) return;
+    if (!this.connectPromise) {
+      this.connectPromise = connectDB(activeEnv.MONGODB_URI, {
+        isWorker: true,
+        maxPoolSize: 5,
+      }).finally(() => {
+        this.connectPromise = null;
+      });
+    }
+    await this.connectPromise;
+  }
+
+  async fetch(request) {
+    const activeEnv = syncWorkerEnv(this.env);
+    try {
+      assertValidProductionEnv();
+
+      if (!this.app) {
+        this.app = createApp();
+        const server = http.createServer(this.app);
+        this.nodeHandler = httpServerHandler(server);
+      }
+
+      await this.ensureDb(activeEnv);
+      return await this.nodeHandler.fetch(request, this.env, this.ctx);
+    } catch (err) {
+      if (mongoose.connection.readyState !== 1) {
+        this.connectPromise = null;
+      }
+      return new Response(
+        JSON.stringify({
+          success: false,
+          code: 'SERVICE_UNAVAILABLE',
+          message: err?.message || 'Service temporarily unavailable. Please retry.',
+        }),
+        {
+          status: 503,
+          headers: {
+            'Content-Type': 'application/json',
+            ...buildCorsHeaders(request, activeEnv),
+          },
+        }
+      );
+    }
+  }
 }
 
 export default {
@@ -38,14 +92,6 @@ export default {
     const activeEnv = syncWorkerEnv(cfEnv || workerEnv);
 
     try {
-      assertValidProductionEnv();
-
-      if (!app) {
-        app = createApp();
-        const server = http.createServer(app);
-        nodeHandler = httpServerHandler(server);
-      }
-
       const url = new URL(request.url);
       const needsDb =
         request.method !== 'OPTIONS' &&
@@ -53,17 +99,18 @@ export default {
         url.pathname !== '/api/v1/docs.json';
 
       if (!needsDb) {
-        return await nodeHandler.fetch(request, cfEnv, ctx);
+        if (!edgeApp) {
+          edgeApp = createApp();
+          const server = http.createServer(edgeApp);
+          edgeHandler = httpServerHandler(server);
+        }
+        return await edgeHandler.fetch(request, cfEnv, ctx);
       }
 
-      return await runExclusiveDb(async () => {
-        await connectDB(activeEnv.MONGODB_URI, { isWorker: true });
-        try {
-          return await nodeHandler.fetch(request, cfEnv, ctx);
-        } finally {
-          await disconnectDB().catch(() => {});
-        }
-      });
+      const ns = (cfEnv || workerEnv).API_RUNTIME;
+      const id = ns.idFromName('apac-pool-0');
+      const stub = ns.get(id, { locationHint: 'apac' });
+      return await stub.fetch(request);
     } catch (err) {
       return new Response(
         JSON.stringify({

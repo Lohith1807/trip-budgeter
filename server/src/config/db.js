@@ -2,10 +2,10 @@ import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { logger } from './logger.js';
 
-export async function connectDB(uri, { isWorker = false } = {}) {
+export async function connectDB(uri, { isWorker = false, maxPoolSize = 5 } = {}) {
   mongoose.set('strictQuery', true);
   const options = isWorker
-    ? { maxPoolSize: 1, minPoolSize: 0, serverSelectionTimeoutMS: 5000, family: 4 }
+    ? { maxPoolSize, minPoolSize: 0, serverSelectionTimeoutMS: 5000, family: 4 }
     : {};
 
   try {
