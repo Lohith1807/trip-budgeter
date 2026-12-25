@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tripsplit-shell-v2';
+const CACHE_NAME = 'tripsplit-shell-v3';
 const SHELL_ASSETS = ['/manifest.webmanifest', '/logo.webp', '/favicon.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -36,10 +36,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(
-    fetch(request).catch(async () => {
-      const cached = await caches.match(request);
-      return cached || Response.error();
-    })
-  );
+  // Immutable hashed Vite bundles (/assets/*) & static icons: serve Cache-First cleanly
+  if (url.pathname.startsWith('/assets/') || SHELL_ASSETS.includes(url.pathname)) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const fresh = await fetch(request);
+        if (fresh && fresh.ok) {
+          cache.put(request, fresh.clone()).catch(() => {});
+        }
+        return fresh;
+      }).catch(() => Response.error())
+    );
+  }
 });

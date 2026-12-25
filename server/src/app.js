@@ -38,6 +38,7 @@ export function createApp({ beforeNotFound } = {}) {
       },
       credentials: false, // Stateless Bearer token API — no cookies/sessions
       allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
+      maxAge: 86400, // Cache CORS preflight in browsers for 24h to eliminate repeat OPTIONS round-trips
     })
   );
 
