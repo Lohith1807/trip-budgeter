@@ -1,5 +1,5 @@
-const CACHE_NAME = 'tripsplit-shell-v1';
-const SHELL_ASSETS = ['/', '/manifest.webmanifest', '/logo.webp', '/favicon.png', '/icon-192.png', '/icon-512.png'];
+const CACHE_NAME = 'tripsplit-shell-v2';
+const SHELL_ASSETS = ['/manifest.webmanifest', '/logo.webp', '/favicon.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -24,7 +24,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
+  if (request.method !== 'GET' || request.mode === 'navigate') return;
 
   const url = new URL(request.url);
   if (
@@ -37,6 +37,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    fetch(request).catch(() => caches.match(request).then((cached) => cached || caches.match('/')))
+    fetch(request).catch(async () => {
+      const cached = await caches.match(request);
+      return cached || Response.error();
+    })
   );
 });

@@ -39,6 +39,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true;
+    let timer = null;
     async function hydrate() {
       if (!token) {
         setUser(null);
@@ -59,9 +60,15 @@ export function AuthProvider({ children }) {
         if (active) setLoading(false);
       }
     }
-    hydrate();
+    if (optimisticUser) {
+      // Defer background profile refresh so the initial page data request executes first without contention
+      timer = setTimeout(hydrate, 1500);
+    } else {
+      hydrate();
+    }
     return () => {
       active = false;
+      if (timer) clearTimeout(timer);
     };
   }, [token]);
 
