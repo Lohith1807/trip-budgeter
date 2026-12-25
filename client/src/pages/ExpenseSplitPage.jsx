@@ -45,10 +45,10 @@ export function ExpenseSplitPage() {
   const handleStatusChange = async (status) => {
     setError('');
     try {
-      await expensesApi.update(expenseId, { status });
+      const updated = await expensesApi.update(expenseId, { status });
+      setExpense(updated);
       const label = TRANSACTION_STATUS_META[status]?.label || status;
       toast.success(`Marked as ${label}`);
-      await load();
     } catch (err) {
       setError(getApiError(err));
     }

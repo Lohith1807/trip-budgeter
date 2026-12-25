@@ -50,7 +50,7 @@ export function TripDetailsPage() {
       setSummary(hit);
       setBudgetInput(paiseToInput(hit.budgetPaise));
       setLoading(false);
-    } else {
+    } else if (!summary) {
       setLoading(true);
     }
     setError('');
@@ -115,11 +115,30 @@ export function TripDetailsPage() {
   };
 
   const handleExpenseStatusChange = async (expenseId, nextStatus) => {
+    const prevStatus = summary?.recentExpenses?.find((row) => row.id === expenseId)?.status;
     try {
-      await expensesApi.update(expenseId, { status: nextStatus });
+      const updated = await expensesApi.update(expenseId, { status: nextStatus });
+      setSummary((prev) =>
+        prev
+          ? {
+              ...prev,
+              recentExpenses: (prev.recentExpenses || []).map((row) =>
+                row.id === expenseId ? { ...row, status: updated.status } : row
+              ),
+            }
+          : prev
+      );
       const label = TRANSACTION_STATUS_META[nextStatus]?.label || nextStatus;
       toast.success(`Status updated to ${label}`);
-      await load();
+      if (prevStatus === 'REJECTED' || nextStatus === 'REJECTED') {
+        tripsApi
+          .summary(tripId)
+          .then((s) => {
+            setSummary(s);
+            setBudgetInput(paiseToInput(s.budgetPaise));
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       setError(getApiError(err));
     }

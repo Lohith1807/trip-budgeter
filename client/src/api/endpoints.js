@@ -1,5 +1,11 @@
 import { api } from './client';
-import { fetchDeduped, getCachedValue, invalidateApiCache } from './cache';
+import {
+  fetchDeduped,
+  getCachedValue,
+  invalidateApiCache,
+  setCachedValue,
+  updateCachedByPrefix,
+} from './cache';
 import { makeIdempotencyKey } from '../utils/money';
 
 const stableQueryKey = (prefix, params) =>
@@ -126,8 +132,64 @@ export const expensesApi = {
       }),
   update: (expenseId, payload) =>
     api.patch(`/expenses/${expenseId}`, payload).then((r) => {
-      invalidateApiCache();
-      return r.data.data.expense;
+      const updated = r.data.data.expense;
+      const prevCached = getCachedValue(`expense:${expenseId}`);
+      let wasRejected = prevCached?.status === 'REJECTED';
+      setCachedValue(`expense:${expenseId}`, updated);
+      updateCachedByPrefix(`expenses:${updated.tripId}`, (res) => ({
+        ...res,
+        data: {
+          ...res.data,
+          expenses: (res.data?.expenses || []).map((row) => {
+            if (row.id === expenseId && row.status === 'REJECTED') wasRejected = true;
+            return row.id === expenseId ? updated : row;
+          }),
+        },
+      }));
+      updateCachedByPrefix(`trip:summary:${updated.tripId}`, (sum) => ({
+        ...sum,
+        recentExpenses: (sum.recentExpenses || []).map((row) => {
+          if (row.id === expenseId && row.status === 'REJECTED') wasRejected = true;
+          return row.id === expenseId
+            ? {
+                ...row,
+                title: updated.title,
+                amountPaise: updated.amountPaise,
+                category: updated.category,
+                paymentMethod: updated.paymentMethod,
+                upiTransactionId: updated.upiTransactionId,
+                status: updated.status,
+                splitType: updated.splitType,
+                expenseDate: updated.expenseDate,
+              }
+            : row;
+        }),
+      }));
+      updateCachedByPrefix('dashboard', (dash) => ({
+        ...dash,
+        recentTransactions: (dash.recentTransactions || []).map((tx) =>
+          tx.id === expenseId
+            ? {
+                ...tx,
+                title: updated.title,
+                amountPaise: updated.amountPaise,
+                paymentMethod: updated.paymentMethod,
+                status: updated.status,
+              }
+            : tx
+        ),
+      }));
+      const keys = Object.keys(payload || {});
+      const isSimpleStatus =
+        keys.length === 1 && keys[0] === 'status' && !wasRejected && payload.status !== 'REJECTED';
+      if (!isSimpleStatus) {
+        invalidateApiCache(`trip:summary:${updated.tripId}`);
+        invalidateApiCache(`analytics:${updated.tripId}`);
+        invalidateApiCache(`members:bundle:${updated.tripId}`);
+        invalidateApiCache('trips:');
+        invalidateApiCache('dashboard');
+      }
+      return updated;
     }),
   remove: (expenseId) =>
     api.delete(`/expenses/${expenseId}`).then((r) => {

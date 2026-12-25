@@ -50,6 +50,16 @@ export async function fetchDeduped(key, fetcher) {
   return promise;
 }
 
+export function updateCachedByPrefix(prefix, updater) {
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_KEY) || '' : '';
+  const targetPrefix = `${token ? token.slice(-16) : 'anon'}:${prefix}`;
+  for (const [k, entry] of cache.entries()) {
+    if (k.startsWith(targetPrefix) && entry?.data) {
+      cache.set(k, { data: updater(entry.data), updatedAt: Date.now() });
+    }
+  }
+}
+
 export function invalidateApiCache(prefix = '') {
   if (!prefix) {
     cache.clear();

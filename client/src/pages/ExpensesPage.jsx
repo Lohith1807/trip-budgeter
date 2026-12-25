@@ -49,7 +49,7 @@ export function ExpensesPage() {
       setExpenses(hit.data.expenses || []);
       setMeta(hit.meta || { page: 1, totalPages: 1, total: 0 });
       setLoading(false);
-    } else {
+    } else if (expenses.length === 0) {
       setLoading(true);
     }
     setError('');
@@ -71,10 +71,10 @@ export function ExpensesPage() {
 
   const handleStatusChange = async (id, nextStatus) => {
     try {
-      await expensesApi.update(id, { status: nextStatus });
+      const updated = await expensesApi.update(id, { status: nextStatus });
+      setExpenses((prev) => prev.map((row) => (row.id === id ? updated : row)));
       const label = TRANSACTION_STATUS_META[nextStatus]?.label || nextStatus;
       toast.success(`Status updated to ${label}`);
-      await load(meta.page);
     } catch (err) {
       setError(getApiError(err));
     }
