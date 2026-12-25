@@ -1,13 +1,17 @@
-import dns from 'dns';
+import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { logger } from './logger.js';
 
 let transactionsSupported = null;
 
-export async function connectDB(uri) {
+export async function connectDB(uri, { isWorker = false } = {}) {
   mongoose.set('strictQuery', true);
+  const options = isWorker
+    ? { maxPoolSize: 1, minPoolSize: 0, serverSelectionTimeoutMS: 5000 }
+    : {};
+
   try {
-    await mongoose.connect(uri);
+    await mongoose.connect(uri, options);
   } catch (err) {
     const isSrvError =
       typeof uri === 'string' &&
@@ -20,14 +24,18 @@ export async function connectDB(uri) {
 
     logger.warn('Local DNS refused MongoDB SRV lookup; retrying via public DNS (8.8.8.8, 1.1.1.1)');
     dns.setServers(['8.8.8.8', '1.1.1.1']);
-    await mongoose.connect(uri);
+    await mongoose.connect(uri, options);
   }
-  logger.info('MongoDB connected');
+  if (!isWorker) {
+    logger.info('MongoDB connected');
+  }
   transactionsSupported = null;
 }
 
 export async function disconnectDB() {
-  await mongoose.disconnect();
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
+  }
   transactionsSupported = null;
 }
 

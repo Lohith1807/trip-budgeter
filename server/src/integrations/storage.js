@@ -1,37 +1,71 @@
-import fs from 'fs/promises';
-import path from 'path';
-import crypto from 'crypto';
-import sharp from 'sharp';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { env } from '../config/env.js';
 import { Errors } from '../utils/response.js';
 
+let sharpLoader;
+async function getSharp() {
+  if (sharpLoader !== undefined) return sharpLoader;
+  // Cloudflare Workers runs in V8 isolates without native libvips addons; client compresses to WebP
+  if (typeof WebSocketPair !== 'undefined' || navigator?.userAgent === 'Cloudflare-Workers') {
+    sharpLoader = null;
+    return null;
+  }
+  try {
+    const mod = await import('sharp');
+    sharpLoader = mod.default || mod;
+  } catch {
+    sharpLoader = null;
+  }
+  return sharpLoader;
+}
+
 /**
- * Compresses image uploads (auto-orient + max 1400px + WebP quality 78)
- * so receipts stay fast and lightweight inside MongoDB / object storage.
+ * Compresses image uploads to WebP via sharp when running in Node.js;
+ * in Cloudflare Workers, stores the browser-compressed WebP/image directly.
  */
 async function prepareReceiptPayload(file) {
   if (file.mimetype?.startsWith('image/')) {
-    try {
-      const compressed = await sharp(file.buffer)
-        .rotate()
-        .resize(1400, 1400, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 78, effort: 4 })
-        .toBuffer();
+    const sharp = await getSharp();
+    const base = path.basename(
+      file.originalname || 'receipt',
+      path.extname(file.originalname || '')
+    );
 
-      const base = path.basename(
-        file.originalname || 'receipt',
-        path.extname(file.originalname || '')
-      );
-      return {
-        buffer: compressed,
-        mimeType: 'image/webp',
-        sizeBytes: compressed.length,
-        ext: '.webp',
-        uploadName: `${base}.webp`,
-      };
-    } catch {
-      throw Errors.badRequest('Invalid or unreadable receipt image file');
+    if (sharp) {
+      try {
+        const compressed = await sharp(file.buffer)
+          .rotate()
+          .resize(1400, 1400, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 78, effort: 4 })
+          .toBuffer();
+
+        return {
+          buffer: compressed,
+          mimeType: 'image/webp',
+          sizeBytes: compressed.length,
+          ext: '.webp',
+          uploadName: `${base}.webp`,
+        };
+      } catch {
+        throw Errors.badRequest('Invalid or unreadable receipt image file');
+      }
     }
+
+    const fallbackExt =
+      file.mimetype === 'image/webp'
+        ? '.webp'
+        : file.mimetype === 'image/png'
+          ? '.png'
+          : '.jpg';
+    return {
+      buffer: file.buffer,
+      mimeType: file.mimetype,
+      sizeBytes: file.buffer.length,
+      ext: fallbackExt,
+      uploadName: `${base}${fallbackExt}`,
+    };
   }
 
   return {

@@ -1,10 +1,7 @@
-import path from 'path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import mongoSanitize from 'express-mongo-sanitize';
-import pinoHttp from 'pino-http';
-import swaggerUi from 'swagger-ui-express';
 
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
@@ -22,16 +19,18 @@ import settlementRoutes from './modules/settlements/settlement.routes.js';
 import analyticsRoutes from './modules/analytics/analytics.routes.js';
 import dashboardRoutes from './modules/analytics/dashboard.routes.js';
 
-export function createApp() {
+export function createApp({ beforeNotFound } = {}) {
   const app = express();
 
   app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
-  const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim());
   app.use(
     cors({
       origin: (origin, cb) => {
+        const allowedOrigins = env.CORS_ORIGIN.split(',')
+          .map((o) => o.trim())
+          .filter(Boolean);
         if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
           return cb(null, true);
         }
@@ -46,16 +45,26 @@ export function createApp() {
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(mongoSanitize());
 
-  if (env.NODE_ENV !== 'test') {
-    app.use(pinoHttp({ logger }));
-  }
+  // Lightweight structured request logging (works identically in Node and Cloudflare Workers)
+  app.use((req, res, next) => {
+    if (env.NODE_ENV === 'test') return next();
+    const start = Date.now();
+    res.on('finish', () => {
+      logger.info(
+        {
+          method: req.method,
+          path: req.originalUrl,
+          statusCode: res.statusCode,
+          durationMs: Date.now() - start,
+        },
+        'request completed'
+      );
+    });
+    return next();
+  });
 
-  // Local uploaded receipts (when STORAGE_PROVIDER=local)
-  app.use('/uploads', express.static(path.resolve(env.UPLOAD_DIR)));
-
-  // Swagger / OpenAPI Documentation
+  // OpenAPI JSON spec (stateless)
   app.get('/api/v1/docs.json', (_req, res) => res.json(openApiSpec));
-  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
   // Health check (stateless)
   app.get('/api/v1/health', (_req, res) => {
@@ -81,6 +90,10 @@ export function createApp() {
   v1.use('/', analyticsRoutes);
 
   app.use('/api/v1', v1);
+
+  if (typeof beforeNotFound === 'function') {
+    beforeNotFound(app);
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

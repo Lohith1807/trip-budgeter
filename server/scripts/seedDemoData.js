@@ -1,5 +1,5 @@
-import bcrypt from 'bcrypt';
 import { logger } from '../src/config/logger.js';
+import { hashPassword } from '../src/utils/password.js';
 import { User } from '../src/modules/users/user.model.js';
 import { Trip } from '../src/modules/trips/trip.model.js';
 import { TripMember } from '../src/modules/members/member.model.js';
@@ -8,7 +8,7 @@ import { ExpenseSplit } from '../src/modules/splits/split.model.js';
 import { Settlement } from '../src/modules/settlements/settlement.model.js';
 
 export async function seedDemoData() {
-  const hash = await bcrypt.hash('Demo@1234', 10);
+  const hash = await hashPassword('Demo@1234');
   const [lohith, ananya, rohan, karthik] = await User.create([
     {
       name: 'Lohith Reddy',

@@ -1,11 +1,9 @@
-import bcrypt from 'bcrypt';
 import { User } from '../users/user.model.js';
 import { signAccessToken } from '../../utils/jwt.js';
+import { hashPassword, verifyPassword } from '../../utils/password.js';
 import { isEmailLike, normalizePhone } from '../../utils/phone.js';
 import { Errors } from '../../utils/response.js';
 import { recordAudit } from '../../integrations/audit.js';
-
-const BCRYPT_ROUNDS = 10;
 
 function sanitizeUser(user) {
   return {
@@ -61,7 +59,7 @@ export async function registerUser({ name, email, phone, password, defaultCurren
     }
   }
 
-  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const passwordHash = await hashPassword(password);
   const doc = {
     name,
     passwordHash,
@@ -106,7 +104,7 @@ export async function loginUser({ identifier, email, phone, password }) {
     throw Errors.unauthorized('Invalid email/phone or password');
   }
 
-  const valid = await bcrypt.compare(password, user.passwordHash);
+  const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) {
     throw Errors.unauthorized('Invalid email/phone or password');
   }
@@ -205,12 +203,12 @@ export async function changePassword(userId, { currentPassword, newPassword }) {
   const user = await User.findById(userId).select('+passwordHash');
   if (!user) throw Errors.notFound('User not found');
 
-  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+  const valid = await verifyPassword(currentPassword, user.passwordHash);
   if (!valid) {
     throw Errors.unauthorized('Current password is incorrect');
   }
 
-  user.passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+  user.passwordHash = await hashPassword(newPassword);
   await user.save();
 
   await recordAudit({

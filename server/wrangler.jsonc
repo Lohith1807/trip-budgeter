@@ -1,0 +1,31 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tripbudget-api",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-25",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "enable_nodejs_http_server_modules"
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    "NODE_ENV": "production",
+    "JWT_ISSUER": "tripsplit-api",
+    "JWT_AUDIENCE": "tripsplit-client",
+    "JWT_EXPIRES_IN": "2h",
+    "STORAGE_PROVIDER": "mongodb",
+    "MAX_UPLOAD_BYTES": "10485760",
+    "CORS_ORIGIN": "https://tripbudgeter.vercel.app,https://tripbudget-sigma.vercel.app,http://localhost:5173"
+  }
+}
