@@ -324,39 +324,60 @@ router.get(
   authenticate,
   requireTripRole('MEMBER'),
   asyncHandler(async (req, res) => {
-    const recentFilter = { tripId: req.trip._id };
-    if (ROLE_RANK[req.membership.role] < ROLE_RANK.ADMIN) {
-      const sharedIds = await ExpenseSplit.find({
-        tripId: req.trip._id,
-        userId: req.user.id,
-      }).distinct('expenseId');
-      recentFilter.$or = [
-        { paidBy: req.user.id },
-        { createdBy: req.user.id },
-        { _id: { $in: sharedIds } },
-      ];
+    const isAdmin = ROLE_RANK[req.membership.role] >= ROLE_RANK.ADMIN;
+
+    const [activeExpenses, memberCount, pendingSettlementCount, candidateRecent, mySplitDocs] =
+      await Promise.all([
+        Expense.find({ tripId: req.trip._id, status: { $ne: 'REJECTED' } })
+          .select('amountPaise expenseDate')
+          .lean(),
+        TripMember.countDocuments({ tripId: req.trip._id }),
+        Settlement.countDocuments({
+          tripId: req.trip._id,
+          status: { $in: ['PENDING', 'USER_REPORTED'] },
+        }),
+        Expense.find({ tripId: req.trip._id })
+          .select('title amountPaise category paymentMethod upiTransactionId status splitType expenseDate paidBy createdBy')
+          .populate('paidBy', 'name')
+          .sort({ expenseDate: -1, createdAt: -1 })
+          .limit(isAdmin ? 5 : 25)
+          .lean(),
+        isAdmin
+          ? Promise.resolve([])
+          : ExpenseSplit.find({ tripId: req.trip._id, userId: req.user.id })
+              .select('expenseId')
+              .lean(),
+      ]);
+
+    let spentPaise = 0;
+    const byDaily = new Map();
+    for (const e of activeExpenses) {
+      spentPaise += e.amountPaise;
+      const dayKey = new Date(e.expenseDate).toISOString().slice(0, 10);
+      byDaily.set(dayKey, (byDaily.get(dayKey) || 0) + e.amountPaise);
     }
 
-    const [spentAgg, memberCount, recentExpenses] = await Promise.all([
-      Expense.aggregate([
-        { $match: { tripId: req.trip._id, status: { $ne: 'REJECTED' } } },
-        { $group: { _id: null, spentPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
-      ]),
-      TripMember.countDocuments({ tripId: req.trip._id }),
-      Expense.find(recentFilter)
-        .populate('paidBy', 'name')
-        .sort({ expenseDate: -1, createdAt: -1 })
-        .limit(5)
-        .lean(),
-    ]);
+    const mySplitIdSet = new Set(mySplitDocs.map((s) => String(s.expenseId)));
+    const recentExpenses = isAdmin
+      ? candidateRecent
+      : candidateRecent
+          .filter(
+            (e) =>
+              String(e.paidBy?._id || e.paidBy || '') === req.user.id ||
+              String(e.createdBy || '') === req.user.id ||
+              mySplitIdSet.has(String(e._id))
+          )
+          .slice(0, 5);
 
-    const spentPaise = spentAgg[0]?.spentPaise || 0;
-    const transactionCount = spentAgg[0]?.count || 0;
     sendSuccess(res, {
       trip: serializeTrip(req.trip, { role: req.membership.role }),
       memberCount,
-      transactionCount,
+      transactionCount: activeExpenses.length,
+      pendingSettlementCount,
       ...buildBudgetSummary(req.trip.budgetPaise, spentPaise),
+      daily: [...byDaily.entries()]
+        .map(([date, amountPaise]) => ({ date, amountPaise }))
+        .sort((a, b) => a.date.localeCompare(b.date)),
       recentExpenses: recentExpenses.map((e) => ({
         id: String(e._id),
         title: e.title,

@@ -23,5 +23,6 @@ const tripMemberSchema = new mongoose.Schema(
 );
 
 tripMemberSchema.index({ tripId: 1, userId: 1 }, { unique: true });
+tripMemberSchema.index({ userId: 1, tripId: 1, role: 1 });
 
 export const TripMember = mongoose.models.TripMember || mongoose.model('TripMember', tripMemberSchema);

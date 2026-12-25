@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Download, Pencil, Plus, ReceiptText, Split, Trash2 } from 'lucide-react';
-import { analyticsApi, expensesApi, tripsApi } from '../api/endpoints';
+import { analyticsApi, expensesApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useConfirm } from '../context/ConfirmContext';
 import { useToast } from '../context/ToastContext';
@@ -27,29 +27,38 @@ export function ExpensesPage() {
   const { tripId } = useParams();
   const toast = useToast();
   const confirm = useConfirm();
-  const [trip, setTrip] = useState(null);
-  const [expenses, setExpenses] = useState([]);
-  const [meta, setMeta] = useState({ page: 1, totalPages: 1, total: 0 });
   const [filters, setFilters] = useState({ category: '', paymentMethod: '', status: '', search: '' });
-  const [loading, setLoading] = useState(true);
+  const initialRes = expensesApi.peekList(tripId, { page: 1, limit: 20 });
+  const [trip, setTrip] = useState(initialRes?.data?.trip || null);
+  const [expenses, setExpenses] = useState(initialRes?.data?.expenses || []);
+  const [meta, setMeta] = useState(initialRes?.meta || { page: 1, totalPages: 1, total: 0 });
+  const [loading, setLoading] = useState(!initialRes);
   const [error, setError] = useState('');
 
   const load = async (page = 1) => {
-    setLoading(true);
+    const params = { page, limit: 20 };
+    if (filters.category) params.category = filters.category;
+    if (filters.paymentMethod) params.paymentMethod = filters.paymentMethod;
+    if (filters.status) params.status = filters.status;
+    if (filters.search.trim()) params.search = filters.search.trim();
+
+    const hit = expensesApi.peekList(tripId, params);
+    if (hit) {
+      setTrip(hit.data.trip || null);
+      setExpenses(hit.data.expenses || []);
+      setMeta(hit.meta || { page: 1, totalPages: 1, total: 0 });
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError('');
     try {
-      const params = { page, limit: 20 };
-      if (filters.category) params.category = filters.category;
-      if (filters.paymentMethod) params.paymentMethod = filters.paymentMethod;
-      if (filters.status) params.status = filters.status;
-      if (filters.search.trim()) params.search = filters.search.trim();
-
-      const [t, res] = await Promise.all([tripsApi.get(tripId), expensesApi.list(tripId, params)]);
-      setTrip(t);
+      const res = await expensesApi.list(tripId, params);
+      setTrip(res.data.trip || null);
       setExpenses(res.data.expenses);
       setMeta(res.meta);
     } catch (err) {
-      setError(getApiError(err));
+      if (!hit) setError(getApiError(err));
     } finally {
       setLoading(false);
     }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BarChart3, CheckCircle2, HandCoins, Plus, ReceiptText, RotateCcw, Trash2, Users } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { analyticsApi, tripsApi } from '../api/endpoints';
+import { tripsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useConfirm } from '../context/ConfirmContext';
 import { useTheme } from '../context/ThemeContext';
@@ -33,23 +33,31 @@ export function TripDetailsPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const { theme } = useTheme();
-  const [summary, setSummary] = useState(null);
-  const [analytics, setAnalytics] = useState(null);
+  const cachedSummary = tripsApi.peekSummary(tripId);
+  const [summary, setSummary] = useState(cachedSummary);
   const [editingBudget, setEditingBudget] = useState(false);
-  const [budgetInput, setBudgetInput] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [budgetInput, setBudgetInput] = useState(
+    cachedSummary ? paiseToInput(cachedSummary.budgetPaise) : ''
+  );
+  const [loading, setLoading] = useState(!cachedSummary);
   const [error, setError] = useState('');
 
   const load = async () => {
-    setLoading(true);
+    const hit = tripsApi.peekSummary(tripId);
+    if (hit) {
+      setSummary(hit);
+      setBudgetInput(paiseToInput(hit.budgetPaise));
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError('');
     try {
-      const [s, a] = await Promise.all([tripsApi.summary(tripId), analyticsApi.get(tripId)]);
+      const s = await tripsApi.summary(tripId);
       setSummary(s);
-      setAnalytics(a);
       setBudgetInput(paiseToInput(s.budgetPaise));
     } catch (err) {
-      setError(getApiError(err));
+      if (!hit) setError(getApiError(err));
     } finally {
       setLoading(false);
     }
@@ -229,7 +237,7 @@ export function TripDetailsPage() {
             {summary.transactionCount}
           </div>
           <div className="mt-2 text-xs text-muted">
-            {pluralize(analytics.pendingSettlementCount, 'pending settlement')}
+            {pluralize(summary.pendingSettlementCount ?? 0, 'pending settlement')}
           </div>
         </Card>
       </div>
@@ -247,7 +255,7 @@ export function TripDetailsPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <Card className="min-w-0 p-5 lg:col-span-7 space-y-4">
           <h2 className="text-sm font-medium text-ink">Daily spending</h2>
-          {analytics.daily.length === 0 ? (
+          {(summary.daily || []).length === 0 ? (
             <p className="py-16 text-center text-xs text-muted">
               Add expenses to see daily spending
             </p>
@@ -255,7 +263,7 @@ export function TripDetailsPage() {
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={analytics.daily.map((d) => ({
+                  data={(summary.daily || []).map((d) => ({
                     date: formatDateShort(d.date),
                     Spent: d.amountPaise / 100,
                   }))}

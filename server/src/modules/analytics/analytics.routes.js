@@ -18,13 +18,14 @@ function csvEscape(v) {
 }
 
 async function computeAnalytics(trip) {
-  const [expenses, pendingSettlementCount, balanceData] = await Promise.all([
-    Expense.find({ tripId: trip._id, status: { $ne: 'REJECTED' } })
-      .populate('paidBy', 'name')
-      .sort({ expenseDate: 1 })
-      .lean(),
+  const expenses = await Expense.find({ tripId: trip._id, status: { $ne: 'REJECTED' } })
+    .select('amountPaise category expenseDate paymentMethod paidBy')
+    .sort({ expenseDate: 1 })
+    .lean();
+
+  const [pendingSettlementCount, balanceData] = await Promise.all([
     Settlement.countDocuments({ tripId: trip._id, status: { $in: ['PENDING', 'USER_REPORTED'] } }),
-    computeTripBalances(trip._id),
+    computeTripBalances(trip._id, expenses),
   ]);
 
   const byCategory = new Map();

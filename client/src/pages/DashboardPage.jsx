@@ -18,16 +18,22 @@ import { formatDateShort, formatINR, pluralize } from '../utils/money';
 import { TRANSACTION_STATUS_META } from '../utils/constants';
 
 export function DashboardPage() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cached = dashboardApi.peek();
+  const [data, setData] = useState(cached);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState('');
   const [selectedSettlement, setSelectedSettlement] = useState(null);
 
   const load = () => {
     dashboardApi
       .get()
-      .then(setData)
-      .catch((err) => setError(getApiError(err)))
+      .then((res) => {
+        setData(res);
+        setError('');
+      })
+      .catch((err) => {
+        if (!data) setError(getApiError(err));
+      })
       .finally(() => setLoading(false));
   };
 

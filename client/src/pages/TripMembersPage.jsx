@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { BookUser, Eye, Lock, Search, Trash2, UserPlus, X } from 'lucide-react';
-import { membersApi, tripsApi } from '../api/endpoints';
+import { membersApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useConfirm } from '../context/ConfirmContext';
 import { useToast } from '../context/ToastContext';
@@ -34,18 +34,21 @@ export function TripMembersPage() {
   const { tripId } = useParams();
   const toast = useToast();
   const confirm = useConfirm();
-  const [trip, setTrip] = useState(null);
-  const [members, setMembers] = useState([]);
-  const [myBudget, setMyBudget] = useState(null);
-  const [permissions, setPermissions] = useState({
-    canInvite: false,
-    canChangeRoles: false,
-    canImportContacts: false,
-  });
+  const cachedBundle = membersApi.peekBundle(tripId);
+  const [trip, setTrip] = useState(cachedBundle?.trip || null);
+  const [members, setMembers] = useState(cachedBundle?.members || []);
+  const [myBudget, setMyBudget] = useState(cachedBundle?.myBudget || null);
+  const [permissions, setPermissions] = useState(
+    cachedBundle?.permissions || {
+      canInvite: false,
+      canChangeRoles: false,
+      canImportContacts: false,
+    }
+  );
   const [contact, setContact] = useState('');
   const [personalBudget, setPersonalBudget] = useState('');
   const [role, setRole] = useState('MEMBER');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedBundle);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -61,10 +64,19 @@ export function TripMembersPage() {
   const [editBudgetInput, setEditBudgetInput] = useState('');
 
   const load = async () => {
-    setLoading(true);
+    const hit = membersApi.peekBundle(tripId);
+    if (hit) {
+      setTrip(hit.trip || null);
+      setMembers(hit.members || []);
+      setMyBudget(hit.myBudget || null);
+      setPermissions(hit.permissions || { canInvite: false, canChangeRoles: false, canImportContacts: false });
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const [t, bundle] = await Promise.all([tripsApi.get(tripId), membersApi.listBundle(tripId)]);
-      setTrip(t);
+      const bundle = await membersApi.listBundle(tripId);
+      setTrip(bundle.trip || null);
       setMembers(bundle.members);
       setMyBudget(bundle.myBudget);
       setPermissions(
@@ -78,7 +90,7 @@ export function TripMembersPage() {
         membersApi.contacts(tripId).then(setSavedContacts).catch(() => {});
       }
     } catch (err) {
-      setError(getApiError(err));
+      if (!hit) setError(getApiError(err));
     } finally {
       setLoading(false);
     }

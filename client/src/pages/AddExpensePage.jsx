@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { expensesApi, membersApi, tripsApi } from '../api/endpoints';
+import { expensesApi, membersApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -19,10 +19,11 @@ export function AddExpensePage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    Promise.all([tripsApi.get(tripId), membersApi.list(tripId)])
-      .then(([t, m]) => {
-        setTrip(t);
-        setMembers(m);
+    membersApi
+      .listBundle(tripId)
+      .then((bundle) => {
+        setTrip(bundle.trip);
+        setMembers(bundle.members);
       })
       .catch((err) => setError(getApiError(err)))
       .finally(() => setLoading(false));

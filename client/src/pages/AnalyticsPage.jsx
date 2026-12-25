@@ -21,15 +21,28 @@ import { formatINR } from '../utils/money';
 export function AnalyticsPage() {
   const { tripId } = useParams();
   const { theme } = useTheme();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cached = analyticsApi.peek(tripId);
+  const [data, setData] = useState(cached);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    const hit = analyticsApi.peek(tripId);
+    if (hit) {
+      setData(hit);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     analyticsApi
       .get(tripId)
-      .then(setData)
-      .catch((err) => setError(getApiError(err)))
+      .then((res) => {
+        setData(res);
+        setError('');
+      })
+      .catch((err) => {
+        if (!hit) setError(getApiError(err));
+      })
       .finally(() => setLoading(false));
   }, [tripId]);
 

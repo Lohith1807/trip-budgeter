@@ -90,12 +90,18 @@ export function computeSplits({ amountPaise, splitType, paidBy, participantIds, 
  * Computes exact trip balances on the server from persisted Expense, ExpenseSplit, and COMPLETED Settlement records.
  * Uses integer paise exclusively. Guarantees sum(netPaise) === 0.
  */
-export async function computeTripBalances(tripId) {
+export async function computeTripBalances(tripId, preloadedExpenses = null) {
   const [members, expenses, splits, completedSettlements] = await Promise.all([
     TripMember.find({ tripId }).populate('userId', 'name email upiHandle').lean(),
-    Expense.find({ tripId, status: { $ne: 'REJECTED' } }).lean(),
-    ExpenseSplit.find({ tripId }).lean(),
-    Settlement.find({ tripId, status: 'COMPLETED' }).lean(),
+    preloadedExpenses
+      ? Promise.resolve(preloadedExpenses)
+      : Expense.find({ tripId, status: { $ne: 'REJECTED' } })
+          .select('amountPaise paidBy')
+          .lean(),
+    ExpenseSplit.find({ tripId }).select('expenseId userId sharePaise').lean(),
+    Settlement.find({ tripId, status: 'COMPLETED' })
+      .select('fromUserId toUserId amountPaise')
+      .lean(),
   ]);
 
   const validExpenseIds = new Set(expenses.map((e) => String(e._id)));

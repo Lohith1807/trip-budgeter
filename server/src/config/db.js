@@ -37,6 +37,10 @@ export async function disconnectDB() {
 
 async function detectTransactionSupport() {
   try {
+    const topoType = mongoose.connection.client?.topology?.description?.type;
+    if (topoType) {
+      return topoType === 'ReplicaSetWithPrimary' || topoType === 'ReplicaSetNoPrimary' || topoType === 'Sharded';
+    }
     const admin = mongoose.connection.db.admin();
     const info = await admin.command({ hello: 1 });
     return Boolean(info.setName || info.msg === 'isdbgrid');

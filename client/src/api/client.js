@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { invalidateApiCache } from './cache';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
@@ -22,6 +23,7 @@ api.interceptors.response.use(
   (err) => {
     if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
       localStorage.removeItem(TOKEN_KEY);
+      invalidateApiCache();
       if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
         window.location.assign('/login');
       }

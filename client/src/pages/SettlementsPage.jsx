@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Check, HandCoins, ReceiptText, X } from 'lucide-react';
-import { expensesApi, settlementsApi, tripsApi } from '../api/endpoints';
+import { expensesApi, settlementsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { PaymentLogo } from '../components/PaymentLogo';
@@ -24,34 +24,45 @@ import { PAYMENT_METHODS, TRANSACTION_STATUS_META } from '../utils/constants';
 export function SettlementsPage() {
   const { tripId } = useParams();
   const toast = useToast();
-  const [trip, setTrip] = useState(null);
-  const [otherMembers, setOtherMembers] = useState([]);
-  const [settlements, setSettlements] = useState([]);
-  const [payments, setPayments] = useState([]);
+  const cachedBundle = settlementsApi.peekBundle(tripId);
+  const cachedExp = expensesApi.peekList(tripId, { limit: 100 });
+  const [trip, setTrip] = useState(cachedBundle?.trip || null);
+  const [otherMembers, setOtherMembers] = useState(cachedBundle?.otherMembers || []);
+  const [settlements, setSettlements] = useState(cachedBundle?.settlements || []);
+  const [payments, setPayments] = useState(cachedExp?.data?.expenses || []);
   const [form, setForm] = useState({
     type: 'SHOULD_GIVE', // SHOULD_GIVE (I pay friend) | SHOULD_GET (friend pays me)
-    otherUserId: '',
+    otherUserId: cachedBundle?.otherMembers?.[0]?.userId || '',
     amount: '',
     paymentMethod: 'PhonePe',
     upiTransactionId: '',
     notes: '',
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!(cachedBundle && cachedExp));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [selectedSettlement, setSelectedSettlement] = useState(null);
   const [selectedPayment, setSelectedPayment] = useState(null);
 
   const load = async () => {
-    setLoading(true);
+    const hitBundle = settlementsApi.peekBundle(tripId);
+    const hitExp = expensesApi.peekList(tripId, { limit: 100 });
+    if (hitBundle && hitExp) {
+      setTrip(hitBundle.trip || null);
+      setOtherMembers(hitBundle.otherMembers || []);
+      setSettlements(hitBundle.settlements || []);
+      setPayments(hitExp.data?.expenses || []);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const [t, bundle, expRes] = await Promise.all([
-        tripsApi.get(tripId),
+      const [bundle, expRes] = await Promise.all([
         settlementsApi.bundle(tripId),
         expensesApi.list(tripId, { limit: 100 }),
       ]);
       const others = bundle.otherMembers || [];
-      setTrip(t);
+      setTrip(bundle.trip || null);
       setOtherMembers(others);
       setSettlements(bundle.settlements || []);
       setPayments(expRes?.data?.expenses || []);
@@ -59,7 +70,7 @@ export function SettlementsPage() {
         setForm((f) => ({ ...f, otherUserId: others[0].userId }));
       }
     } catch (err) {
-      setError(getApiError(err));
+      if (!hitBundle) setError(getApiError(err));
     } finally {
       setLoading(false);
     }

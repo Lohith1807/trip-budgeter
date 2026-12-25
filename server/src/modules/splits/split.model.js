@@ -12,6 +12,7 @@ const expenseSplitSchema = new mongoose.Schema(
 );
 
 expenseSplitSchema.index({ expenseId: 1, userId: 1 }, { unique: true });
+expenseSplitSchema.index({ tripId: 1, userId: 1, expenseId: 1 });
 
 export const ExpenseSplit =
   mongoose.models.ExpenseSplit || mongoose.model('ExpenseSplit', expenseSplitSchema);

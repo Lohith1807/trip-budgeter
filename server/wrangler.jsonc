@@ -7,6 +7,9 @@
     "nodejs_compat",
     "enable_nodejs_http_server_modules"
   ],
+  "placement": {
+    "mode": "smart"
+  },
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,

@@ -53,6 +53,8 @@ const expenseSchema = new mongoose.Schema(
 );
 
 expenseSchema.index({ tripId: 1, expenseDate: -1, createdAt: -1 });
+expenseSchema.index({ tripId: 1, status: 1, amountPaise: 1 });
+expenseSchema.index({ tripId: 1, paidBy: 1, status: 1, amountPaise: 1 });
 expenseSchema.index({ tripId: 1, upiTransactionId: 1 }, { sparse: true });
 
 export const Expense = mongoose.models.Expense || mongoose.model('Expense', expenseSchema);

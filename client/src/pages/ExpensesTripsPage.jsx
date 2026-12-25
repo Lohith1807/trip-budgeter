@@ -20,15 +20,21 @@ import { formatDateShort, formatINR, pluralize } from '../utils/money';
  * Lists every trip so the user picks one to open its expense list & add expenses.
  */
 export function ExpensesTripsPage() {
-  const [trips, setTrips] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cached = tripsApi.peekList();
+  const [trips, setTrips] = useState(cached || []);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState('');
 
   useEffect(() => {
     tripsApi
       .list()
-      .then(setTrips)
-      .catch((err) => setError(getApiError(err)))
+      .then((list) => {
+        setTrips(list);
+        setError('');
+      })
+      .catch((err) => {
+        if (!cached) setError(getApiError(err));
+      })
       .finally(() => setLoading(false));
   }, []);
 

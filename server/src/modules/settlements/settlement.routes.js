@@ -142,6 +142,12 @@ router.get(
       }));
 
     sendSuccess(res, {
+      trip: {
+        id: String(req.trip._id),
+        name: req.trip.name,
+        currency: req.trip.currency,
+        role: req.membership.role,
+      },
       settlements: rows.map((row) => serializeSettlement(row, viewer)),
       otherMembers,
       permissions: { canRecord: otherMembers.length > 0 },

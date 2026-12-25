@@ -154,21 +154,22 @@ router.get(
   authenticate,
   requireTripRole('MEMBER'),
   asyncHandler(async (req, res) => {
-    const rows = await TripMember.find({ tripId: req.trip._id })
-      .populate('userId', 'name email phone upiHandle')
-      .sort({ joinedAt: 1 })
-      .lean();
+    const [rows, personalStats] = await Promise.all([
+      TripMember.find({ tripId: req.trip._id })
+        .populate('userId', 'name email phone upiHandle')
+        .sort({ joinedAt: 1 })
+        .lean(),
+      getMemberPersonalSpentPaise(req.trip._id, req.user.id),
+    ]);
 
     const myRow = rows.find((r) => String(r.userId._id) === req.user.id);
-    let myBudget = null;
-    if (myRow) {
-      const { spentPaise, expenseCount } = await getMemberPersonalSpentPaise(req.trip._id, req.user.id);
-      myBudget = {
-        userId: req.user.id,
-        ...buildBudgetSummary(myRow.personalBudgetPaise || 0, spentPaise),
-        expenseCount,
-      };
-    }
+    const myBudget = myRow
+      ? {
+          userId: req.user.id,
+          ...buildBudgetSummary(myRow.personalBudgetPaise || 0, personalStats.spentPaise),
+          expenseCount: personalStats.expenseCount,
+        }
+      : null;
 
     const isOwner = req.membership.role === TRIP_ROLES.OWNER;
     const isManager = ROLE_RANK[req.membership.role] >= ROLE_RANK.ADMIN;
@@ -198,6 +199,11 @@ router.get(
     });
 
     sendSuccess(res, {
+      trip: {
+        id: String(req.trip._id),
+        name: req.trip.name,
+        role: req.membership.role,
+      },
       members,
       myBudget,
       currentUserRole: req.membership.role,

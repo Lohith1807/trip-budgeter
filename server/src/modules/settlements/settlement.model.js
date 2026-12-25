@@ -27,7 +27,9 @@ const settlementSchema = new mongoose.Schema(
   { collection: 'settlements', timestamps: true, versionKey: false }
 );
 
+settlementSchema.index({ tripId: 1, createdAt: -1 });
 settlementSchema.index({ tripId: 1, status: 1, createdAt: -1 });
+settlementSchema.index({ tripId: 1, status: 1, fromUserId: 1, toUserId: 1 });
 
 export const Settlement =
   mongoose.models.Settlement || mongoose.model('Settlement', settlementSchema);

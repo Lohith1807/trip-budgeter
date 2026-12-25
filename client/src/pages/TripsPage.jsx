@@ -18,17 +18,30 @@ import { formatDateShort, formatINR, pluralize } from '../utils/money';
 import { ROLE_LABEL } from '../utils/constants';
 
 export function TripsPage() {
-  const [trips, setTrips] = useState([]);
   const [filter, setFilter] = useState('ALL');
-  const [loading, setLoading] = useState(true);
+  const initialTrips = tripsApi.peekList(undefined);
+  const [trips, setTrips] = useState(initialTrips || []);
+  const [loading, setLoading] = useState(!initialTrips);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    setLoading(true);
+    const params = filter === 'ALL' ? undefined : { status: filter };
+    const cached = tripsApi.peekList(params);
+    if (cached) {
+      setTrips(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     tripsApi
-      .list(filter === 'ALL' ? undefined : { status: filter })
-      .then(setTrips)
-      .catch((err) => setError(getApiError(err)))
+      .list(params)
+      .then((list) => {
+        setTrips(list);
+        setError('');
+      })
+      .catch((err) => {
+        if (!cached) setError(getApiError(err));
+      })
       .finally(() => setLoading(false));
   }, [filter]);
 

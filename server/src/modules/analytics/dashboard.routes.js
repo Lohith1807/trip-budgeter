@@ -16,80 +16,84 @@ router.get(
   '/dashboard',
   authenticate,
   asyncHandler(async (req, res) => {
-    const memberships = await TripMember.find({ userId: req.user.id }).lean();
+    const memberships = await TripMember.find({ userId: req.user.id })
+      .select('tripId role')
+      .lean();
+    if (memberships.length === 0) {
+      return sendSuccess(res, {
+        totalTrips: 0,
+        activeTrips: 0,
+        totalBudgetPaise: 0,
+        totalSpentPaise: 0,
+        remainingBudgetPaise: 0,
+        utilizationPercent: 0,
+        warnings: [],
+        upcomingTrips: [],
+        trips: [],
+        pendingSettlements: [],
+        recentTransactions: [],
+      });
+    }
+
     const tripIds = memberships.map((m) => m.tripId);
     const roleMap = new Map(memberships.map((m) => [String(m.tripId), m.role]));
-    const adminTripIds = memberships
-      .filter((m) => ROLE_RANK[m.role] >= ROLE_RANK.ADMIN)
-      .map((m) => m.tripId);
     const memberOnlyTripIds = memberships
       .filter((m) => ROLE_RANK[m.role] < ROLE_RANK.ADMIN)
       .map((m) => m.tripId);
+    const memberOnlyTripSet = new Set(memberOnlyTripIds.map(String));
 
-    const trips = await Trip.find({ _id: { $in: tripIds } }).sort({ startDate: 1 }).lean();
+    const [trips, spentAgg, memberAgg, candidateExpenses, openSettlements, mySplitIds] =
+      await Promise.all([
+        Trip.find({ _id: { $in: tripIds } }).sort({ startDate: 1 }).lean(),
+        Expense.aggregate([
+          { $match: { tripId: { $in: tripIds }, status: { $ne: 'REJECTED' } } },
+          { $group: { _id: '$tripId', spentPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
+        ]),
+        TripMember.aggregate([
+          { $match: { tripId: { $in: tripIds } } },
+          { $group: { _id: '$tripId', count: { $sum: 1 } } },
+        ]),
+        Expense.find({ tripId: { $in: tripIds } })
+          .select('title amountPaise category paymentMethod upiTransactionId status expenseDate tripId paidBy createdBy')
+          .populate('paidBy', 'name')
+          .populate('tripId', 'name')
+          .sort({ expenseDate: -1, createdAt: -1 })
+          .limit(32)
+          .lean(),
+        Settlement.find({
+          tripId: { $in: tripIds },
+          status: { $in: ['PENDING', 'USER_REPORTED'] },
+          $or: [{ fromUserId: req.user.id }, { toUserId: req.user.id }],
+        })
+          .populate('fromUserId', 'name upiHandle')
+          .populate('toUserId', 'name upiHandle')
+          .populate('tripId', 'name')
+          .sort({ createdAt: -1 })
+          .limit(10)
+          .lean(),
+        memberOnlyTripIds.length
+          ? ExpenseSplit.find({
+              tripId: { $in: memberOnlyTripIds },
+              userId: req.user.id,
+            })
+              .select('expenseId')
+              .lean()
+          : Promise.resolve([]),
+      ]);
 
-    const mySplitIds = memberOnlyTripIds.length
-      ? await ExpenseSplit.find({
-          tripId: { $in: memberOnlyTripIds },
-          userId: req.user.id,
-        }).distinct('expenseId')
-      : [];
-
-    const recentExpenseFilter =
-      tripIds.length === 0
-        ? { _id: null }
-        : memberOnlyTripIds.length === 0
-          ? { tripId: { $in: adminTripIds } }
-          : adminTripIds.length === 0
-            ? {
-                tripId: { $in: memberOnlyTripIds },
-                $or: [
-                  { paidBy: req.user.id },
-                  { createdBy: req.user.id },
-                  { _id: { $in: mySplitIds } },
-                ],
-              }
-            : {
-                $or: [
-                  { tripId: { $in: adminTripIds } },
-                  {
-                    tripId: { $in: memberOnlyTripIds },
-                    $or: [
-                      { paidBy: req.user.id },
-                      { createdBy: req.user.id },
-                      { _id: { $in: mySplitIds } },
-                    ],
-                  },
-                ],
-              };
-
-    const [spentAgg, memberAgg, recentExpenses, openSettlements] = await Promise.all([
-      Expense.aggregate([
-        { $match: { tripId: { $in: tripIds }, status: { $ne: 'REJECTED' } } },
-        { $group: { _id: '$tripId', spentPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
-      ]),
-      TripMember.aggregate([
-        { $match: { tripId: { $in: tripIds } } },
-        { $group: { _id: '$tripId', count: { $sum: 1 } } },
-      ]),
-      Expense.find(recentExpenseFilter)
-        .populate('paidBy', 'name')
-        .populate('tripId', 'name')
-        .sort({ expenseDate: -1, createdAt: -1 })
-        .limit(8)
-        .lean(),
-      Settlement.find({
-        tripId: { $in: tripIds },
-        status: { $in: ['PENDING', 'USER_REPORTED'] },
-        $or: [{ fromUserId: req.user.id }, { toUserId: req.user.id }],
+    const mySplitIdSet = new Set(mySplitIds.map((s) => String(s.expenseId)));
+    const recentExpenses = candidateExpenses
+      .filter((e) => {
+        const tid = e.tripId ? String(e.tripId._id) : '';
+        if (!memberOnlyTripSet.has(tid)) return true;
+        const payerId = String(e.paidBy?._id || e.paidBy || '');
+        return (
+          payerId === req.user.id ||
+          String(e.createdBy || '') === req.user.id ||
+          mySplitIdSet.has(String(e._id))
+        );
       })
-        .populate('fromUserId', 'name upiHandle')
-        .populate('toUserId', 'name upiHandle')
-        .populate('tripId', 'name')
-        .sort({ createdAt: -1 })
-        .limit(10)
-        .lean(),
-    ]);
+      .slice(0, 8);
 
     const spentMap = new Map(spentAgg.map((s) => [String(s._id), s]));
     const memberMap = new Map(memberAgg.map((m) => [String(m._id), m.count]));

@@ -1,13 +1,41 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { authApi } from '../api/endpoints';
+import { invalidateApiCache } from '../api/cache';
 import { TOKEN_KEY } from '../api/client';
 
 const AuthContext = createContext(null);
 
+function decodeJwtUserClaims(token) {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const json = decodeURIComponent(
+      Array.from(atob(pad), (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`).join('')
+    );
+    const payload = JSON.parse(json);
+    if (!payload?.sub || (payload.exp && payload.exp * 1000 <= Date.now())) {
+      return null;
+    }
+    return {
+      id: String(payload.sub),
+      name: payload.name || '',
+      email: payload.email || '',
+      phone: payload.phone || '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
-  const [loading, setLoading] = useState(Boolean(localStorage.getItem(TOKEN_KEY)));
+  const initialToken = localStorage.getItem(TOKEN_KEY);
+  const optimisticUser = initialToken ? decodeJwtUserClaims(initialToken) : null;
+  const [user, setUser] = useState(optimisticUser);
+  const [token, setToken] = useState(initialToken);
+  const [loading, setLoading] = useState(Boolean(initialToken) && !optimisticUser);
 
   useEffect(() => {
     let active = true;
@@ -22,6 +50,7 @@ export function AuthProvider({ children }) {
         if (active) setUser(me);
       } catch {
         localStorage.removeItem(TOKEN_KEY);
+        invalidateApiCache();
         if (active) {
           setToken(null);
           setUser(null);
@@ -37,6 +66,7 @@ export function AuthProvider({ children }) {
   }, [token]);
 
   const setSession = ({ token: nextToken, user: nextUser }) => {
+    invalidateApiCache();
     localStorage.setItem(TOKEN_KEY, nextToken);
     setToken(nextToken);
     setUser(nextUser);
@@ -57,6 +87,7 @@ export function AuthProvider({ children }) {
   const logout = () => {
     // Client-side logout for stateless JWT auth (no server-side session/deny-list)
     localStorage.removeItem(TOKEN_KEY);
+    invalidateApiCache();
     setToken(null);
     setUser(null);
   };

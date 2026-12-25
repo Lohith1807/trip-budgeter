@@ -502,6 +502,12 @@ router.get(
     sendSuccess(
       res,
       {
+        trip: {
+          id: String(req.trip._id),
+          name: req.trip.name,
+          currency: req.trip.currency,
+          role: req.membership.role,
+        },
         expenses: expenses.map((e) =>
           serializeExpense(e, splitMap.get(String(e._id)) || [], e.receiptId || null, {
             userId: req.user.id,
