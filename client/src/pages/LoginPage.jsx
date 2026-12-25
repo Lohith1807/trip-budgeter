@@ -188,7 +188,7 @@ export function LoginPage() {
         <Button
           type="submit"
           loading={submitting}
-          disabled={!TURNSTILE_SITE_KEY}
+          disabled={!TURNSTILE_SITE_KEY || !turnstileToken}
           className="w-full"
           size="lg"
         >
