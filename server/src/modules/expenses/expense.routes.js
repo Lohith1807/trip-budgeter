@@ -428,14 +428,14 @@ router.get(
       : 'expenseDate';
     const order = req.query.order === 'asc' ? 1 : -1;
 
-    const filter = { tripId: req.trip._id };
+    const baseFilter = { tripId: req.trip._id };
     // Privacy rule: regular MEMBER only sees expenses they paid/created or are part of (never another friend's private INDIVIDUAL expense)
     if (ROLE_RANK[req.membership.role] < ROLE_RANK.ADMIN) {
       const mySplits = await ExpenseSplit.find({ tripId: req.trip._id, userId: req.user.id })
         .select('expenseId')
         .lean();
       const sharedIds = mySplits.map((s) => s.expenseId);
-      filter.$and = [
+      baseFilter.$and = [
         {
           $or: [
             { paidBy: req.user.id },
@@ -445,6 +445,8 @@ router.get(
         },
       ];
     }
+    const filter = { ...baseFilter };
+    if (baseFilter.$and) filter.$and = [...baseFilter.$and];
     if (req.query.category && EXPENSE_CATEGORIES.includes(req.query.category)) {
       filter.category = req.query.category;
     }
@@ -475,7 +477,8 @@ router.get(
       if (req.query.endDate) filter.expenseDate.$lte = new Date(req.query.endDate);
     }
 
-    const [expenses, total] = await Promise.all([
+    const categoryMatch = { ...baseFilter, status: { $ne: 'REJECTED' } };
+    const [expenses, total, categoryAgg] = await Promise.all([
       Expense.find(filter)
         .populate('paidBy', 'name email')
         .populate('receiptId')
@@ -484,7 +487,23 @@ router.get(
         .limit(limit)
         .lean(),
       Expense.countDocuments(filter),
+      Expense.aggregate([
+        { $match: categoryMatch },
+        { $group: { _id: '$category', amountPaise: { $sum: '$amountPaise' }, count: { $sum: 1 } } },
+        { $sort: { amountPaise: -1 } },
+      ]),
     ]);
+
+    const totalSpentPaise = categoryAgg.reduce((sum, row) => sum + (row.amountPaise || 0), 0);
+    const categoryTotals = categoryAgg.map((row) => ({
+      category: row._id,
+      amountPaise: row.amountPaise,
+      count: row.count,
+      percent:
+        totalSpentPaise > 0
+          ? Number((BigInt(row.amountPaise) * 100n + BigInt(totalSpentPaise) / 2n) / BigInt(totalSpentPaise))
+          : 0,
+    }));
 
     const splits = await ExpenseSplit.find({
       expenseId: { $in: expenses.map((e) => e._id) },
@@ -508,6 +527,8 @@ router.get(
           currency: req.trip.currency,
           role: req.membership.role,
         },
+        totalSpentPaise,
+        categoryTotals,
         expenses: expenses.map((e) =>
           serializeExpense(e, splitMap.get(String(e._id)) || [], e.receiptId || null, {
             userId: req.user.id,
