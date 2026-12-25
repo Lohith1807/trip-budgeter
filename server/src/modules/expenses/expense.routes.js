@@ -431,15 +431,16 @@ router.get(
     const baseFilter = { tripId: req.trip._id };
     // Privacy rule: regular MEMBER only sees expenses they paid/created or are part of (never another friend's private INDIVIDUAL expense)
     if (ROLE_RANK[req.membership.role] < ROLE_RANK.ADMIN) {
-      const mySplits = await ExpenseSplit.find({ tripId: req.trip._id, userId: req.user.id })
+      const uidObj = new mongoose.Types.ObjectId(req.user.id);
+      const mySplits = await ExpenseSplit.find({ tripId: req.trip._id, userId: uidObj })
         .select('expenseId')
         .lean();
       const sharedIds = mySplits.map((s) => s.expenseId);
       baseFilter.$and = [
         {
           $or: [
-            { paidBy: req.user.id },
-            { createdBy: req.user.id },
+            { paidBy: uidObj },
+            { createdBy: uidObj },
             { _id: { $in: sharedIds } },
           ],
         },
