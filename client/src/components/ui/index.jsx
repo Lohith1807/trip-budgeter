@@ -109,7 +109,7 @@ export function ProgressBar({ percent = 0, height = 'h-1.5', className = '' }) {
   );
 }
 
-export { Select } from './CustomSelect';
+export { Select, ExpenseStatusSelect } from './CustomSelect';
 export { ActionMenu } from './ActionMenu';
 export { DatePicker } from './DatePicker';
 export {

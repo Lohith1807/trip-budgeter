@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BarChart3, CheckCircle2, HandCoins, Plus, ReceiptText, RotateCcw, Trash2, Users } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { tripsApi } from '../api/endpoints';
+import { expensesApi, tripsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useConfirm } from '../context/ConfirmContext';
 import { useTheme } from '../context/ThemeContext';
@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   Card,
+  ExpenseStatusSelect,
   Input,
   PageHeader,
   ProgressBar,
@@ -108,6 +109,17 @@ export function TripDetailsPage() {
       await tripsApi.remove(tripId);
       toast.success(`Deleted ${trip.name}`);
       navigate('/trips');
+    } catch (err) {
+      setError(getApiError(err));
+    }
+  };
+
+  const handleExpenseStatusChange = async (expenseId, nextStatus) => {
+    try {
+      await expensesApi.update(expenseId, { status: nextStatus });
+      const label = TRANSACTION_STATUS_META[nextStatus]?.label || nextStatus;
+      toast.success(`Status updated to ${label}`);
+      await load();
     } catch (err) {
       setError(getApiError(err));
     }
@@ -311,10 +323,18 @@ export function TripDetailsPage() {
               {summary.recentExpenses.map((e) => {
                 const st = TRANSACTION_STATUS_META[e.status] || TRANSACTION_STATUS_META.USER_REPORTED;
                 return (
-                  <Link
+                  <div
                     key={e.id}
-                    to={`/trips/${tripId}/expenses/${e.id}/split`}
-                    className="flex items-center justify-between gap-3 px-5 py-3 transition-colors duration-150 ease-calm hover:bg-subtle/60"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => navigate(`/trips/${tripId}/expenses/${e.id}/split`)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter' || ev.key === ' ') {
+                        ev.preventDefault();
+                        navigate(`/trips/${tripId}/expenses/${e.id}/split`);
+                      }
+                    }}
+                    className="flex cursor-pointer items-center justify-between gap-3 px-5 py-3 transition-colors duration-150 ease-calm hover:bg-subtle/60"
                   >
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium text-ink">{e.title}</div>
@@ -329,11 +349,23 @@ export function TripDetailsPage() {
                       <div className="num font-mono text-sm font-medium text-ink">
                         {formatINR(e.amountPaise)}
                       </div>
-                      <div className="mt-0.5 flex justify-end">
-                        <StatusDot label={st.label} dot={st.dot} />
+                      <div
+                        className="mt-1 flex justify-end"
+                        onClick={(ev) => ev.stopPropagation()}
+                      >
+                        {perms.canVerifyExpenses ? (
+                          <ExpenseStatusSelect
+                            size="xs"
+                            className="w-[108px]"
+                            value={e.status}
+                            onChange={(nextStatus) => handleExpenseStatusChange(e.id, nextStatus)}
+                          />
+                        ) : (
+                          <StatusDot label={st.label} dot={st.dot} />
+                        )}
                       </div>
                     </div>
-                  </Link>
+                  </div>
                 );
               })}
             </div>

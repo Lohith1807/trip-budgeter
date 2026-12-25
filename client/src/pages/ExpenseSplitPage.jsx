@@ -6,7 +6,7 @@ import { getApiError } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { ReceiptPreview } from '../components/ReceiptPreview';
 import { PaymentLogo } from '../components/PaymentLogo';
-import { AlertBanner, Avatar, Button, Card, PageHeader, SplitDetailsSkeleton, StatusDot } from '../components/ui';
+import { AlertBanner, Avatar, Button, Card, ExpenseStatusSelect, PageHeader, SplitDetailsSkeleton, StatusDot } from '../components/ui';
 import { formatDateShort, formatINR } from '../utils/money';
 import { TRANSACTION_STATUS_META } from '../utils/constants';
 
@@ -103,29 +103,21 @@ export function ExpenseSplitPage() {
               Paid by <span className="text-ink">{payerName}</span>
             </div>
           </div>
-          <div className="text-right space-y-1.5">
-            <StatusDot label={st.label} dot={st.dot} />
+          <div className="flex flex-col items-end gap-1.5 text-right">
+            {canVerify ? (
+              <ExpenseStatusSelect
+                value={expense.status}
+                onChange={handleStatusChange}
+                className="w-[126px]"
+              />
+            ) : (
+              <StatusDot label={st.label} dot={st.dot} />
+            )}
             {expense.upiTransactionId && (
               <div className="font-mono text-xs text-muted">{expense.upiTransactionId}</div>
             )}
           </div>
         </div>
-
-        {canVerify && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-4">
-            <span className="mr-2 text-xs text-muted">Status</span>
-            {['USER_REPORTED', 'PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'].map((s) => (
-              <Button
-                key={s}
-                variant={expense.status === s ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => handleStatusChange(s)}
-              >
-                {TRANSACTION_STATUS_META[s].label}
-              </Button>
-            ))}
-          </div>
-        )}
 
         {expense.receipt && <ReceiptPreview receipt={expense.receipt} />}
       </Card>

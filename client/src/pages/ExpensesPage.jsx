@@ -10,6 +10,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ExpenseStatusSelect,
   ListCardSkeleton,
   PageHeader,
   Select,
@@ -67,6 +68,17 @@ export function ExpensesPage() {
   useEffect(() => {
     load(1);
   }, [tripId, filters.category, filters.paymentMethod, filters.status]);
+
+  const handleStatusChange = async (id, nextStatus) => {
+    try {
+      await expensesApi.update(id, { status: nextStatus });
+      const label = TRANSACTION_STATUS_META[nextStatus]?.label || nextStatus;
+      toast.success(`Status updated to ${label}`);
+      await load(meta.page);
+    } catch (err) {
+      setError(getApiError(err));
+    }
+  };
 
   const handleDelete = async (id) => {
     const ok = await confirm({
@@ -230,7 +242,14 @@ export function ExpensesPage() {
                       </td>
                       <td className="px-4 py-3 text-xs text-ink2">{e.paidBy?.name || 'Member'}</td>
                       <td className="px-4 py-3">
-                        <StatusDot label={st.label} dot={st.dot} />
+                        {e.permissions?.canVerify ? (
+                          <ExpenseStatusSelect
+                            value={e.status}
+                            onChange={(nextStatus) => handleStatusChange(e.id, nextStatus)}
+                          />
+                        ) : (
+                          <StatusDot label={st.label} dot={st.dot} />
+                        )}
                       </td>
                       <td className="num px-4 py-3 text-right font-mono text-sm font-medium text-ink">
                         {formatINR(e.amountPaise, { showDecimals: true })}

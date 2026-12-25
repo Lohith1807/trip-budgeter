@@ -1,6 +1,7 @@
 import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
+import { TRANSACTION_STATUS_META } from '../../utils/constants';
 
 /**
  * Custom styled dropdown matching the TripSplit hairline UI.
@@ -85,13 +86,20 @@ export function Select({
     };
   }, [open]);
 
-  const handlePick = (nextVal) => {
+  const handlePick = (nextVal, e) => {
+    e?.stopPropagation();
     setOpen(false);
     if (onChange) onChange({ target: { value: nextVal } });
   };
 
   const heightCls =
-    size === 'sm' ? 'h-8 text-xs px-2.5' : size === 'filter' ? 'h-9 text-xs px-3' : 'h-10 text-sm px-3';
+    size === 'xs'
+      ? 'h-7 text-xs px-2'
+      : size === 'sm'
+        ? 'h-8 text-xs px-2.5'
+        : size === 'filter'
+          ? 'h-9 text-xs px-3'
+          : 'h-10 text-sm px-3';
 
   return (
     <div ref={wrapRef} className={`relative ${label ? 'space-y-1.5' : ''} ${className}`}>
@@ -102,7 +110,10 @@ export function Select({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => !disabled && setOpen((v) => !v)}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!disabled) setOpen((v) => !v);
+        }}
         className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-surface text-left text-ink outline-none transition-colors duration-150 ease-calm focus-visible:ring-2 focus-visible:ring-brand/20 disabled:cursor-not-allowed disabled:opacity-50 ${
           error ? 'border-neg' : open ? 'border-brand' : 'border-line hover:bg-subtle/60'
         } ${heightCls}`}
@@ -142,7 +153,7 @@ export function Select({
                   type="button"
                   role="option"
                   aria-selected={active}
-                  onClick={() => handlePick(item.value)}
+                  onClick={(e) => handlePick(item.value, e)}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs sm:text-sm transition-colors duration-150 ease-calm ${
                     active
                       ? 'bg-subtle font-medium text-ink'
@@ -162,5 +173,41 @@ export function Select({
         )}
       {error && <span className="block text-xs text-neg">{error}</span>}
     </div>
+  );
+}
+
+const EXPENSE_STATUS_ORDER = ['USER_REPORTED', 'PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'];
+
+export function ExpenseStatusSelect({
+  value,
+  onChange,
+  disabled = false,
+  size = 'sm',
+  className = 'w-[116px]',
+}) {
+  const options = EXPENSE_STATUS_ORDER.map((status) => {
+    const meta = TRANSACTION_STATUS_META[status];
+    return {
+      value: status,
+      label: meta.label,
+      icon: (
+        <span
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: meta.dot }}
+          aria-hidden="true"
+        />
+      ),
+    };
+  });
+
+  return (
+    <Select
+      size={size}
+      className={className}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange?.(e.target.value)}
+      options={options}
+    />
   );
 }
