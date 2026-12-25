@@ -25,7 +25,6 @@ import {
   formatDateShort,
   formatINR,
   paiseToInput,
-  parseInrInputToPaise,
   pluralize,
 } from '../utils/money';
 import { ROLE_LABEL, TRANSACTION_STATUS_META } from '../utils/constants';
@@ -38,6 +37,11 @@ export function TripMembersPage() {
   const [trip, setTrip] = useState(null);
   const [members, setMembers] = useState([]);
   const [myBudget, setMyBudget] = useState(null);
+  const [permissions, setPermissions] = useState({
+    canInvite: false,
+    canChangeRoles: false,
+    canImportContacts: false,
+  });
   const [contact, setContact] = useState('');
   const [personalBudget, setPersonalBudget] = useState('');
   const [role, setRole] = useState('MEMBER');
@@ -63,7 +67,14 @@ export function TripMembersPage() {
       setTrip(t);
       setMembers(bundle.members);
       setMyBudget(bundle.myBudget);
-      if (t?.role === 'OWNER' || t?.role === 'ADMIN') {
+      setPermissions(
+        bundle.permissions || {
+          canInvite: false,
+          canChangeRoles: false,
+          canImportContacts: false,
+        }
+      );
+      if (bundle.permissions?.canImportContacts) {
         membersApi.contacts(tripId).then(setSavedContacts).catch(() => {});
       }
     } catch (err) {
@@ -98,16 +109,12 @@ export function TripMembersPage() {
   const handleInvite = async (e) => {
     e.preventDefault();
     setError('');
-    const budgetPaise = parseInrInputToPaise(personalBudget);
-    if (budgetPaise === null || budgetPaise < 0) {
-      return setError('Enter a valid personal budget before adding this member');
-    }
     setSubmitting(true);
     try {
       await membersApi.add(tripId, {
         contact: contact.trim(),
         role,
-        personalBudgetPaise: budgetPaise,
+        personalBudget: personalBudget.trim(),
       });
       setContact('');
       setPersonalBudget('');
@@ -193,13 +200,9 @@ export function TripMembersPage() {
   const handleUpdateFriendBudget = async (e) => {
     e.preventDefault();
     if (!selectedOverview) return;
-    const nextPaise = parseInrInputToPaise(editBudgetInput);
-    if (nextPaise === null || nextPaise < 0) {
-      return setError('Enter a valid personal budget amount');
-    }
     try {
       await membersApi.update(tripId, selectedOverview.member.userId, {
-        personalBudgetPaise: nextPaise,
+        personalBudget: editBudgetInput.trim(),
       });
       toast.success(`Updated ${selectedOverview.member.name}'s budget`);
       await openMemberOverview(selectedOverview.member.userId);
@@ -240,9 +243,6 @@ export function TripMembersPage() {
   };
 
   if (loading) return <MembersPageSkeleton />;
-
-  const canManage = trip?.role === 'OWNER' || trip?.role === 'ADMIN';
-  const isOwner = trip?.role === 'OWNER';
 
   return (
     <div className="space-y-6">
@@ -297,7 +297,7 @@ export function TripMembersPage() {
       )}
 
       {/* Add friend form — quiet neutral surface */}
-      {canManage && (
+      {permissions.canInvite && (
         <Card className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-medium text-ink">Add friend</h2>
@@ -408,14 +408,14 @@ export function TripMembersPage() {
         </div>
         {members.map((m) => {
           const actions = [];
-          if (canManage || m.isSelf) {
+          if (m.permissions?.canViewOverview) {
             actions.push({
               label: m.isSelf ? 'My expenses' : 'View budget',
               icon: Eye,
               onClick: () => openMemberOverview(m.userId),
             });
           }
-          if (canManage && m.role !== 'OWNER' && (isOwner || m.role === 'MEMBER')) {
+          if (m.permissions?.canRemove) {
             actions.push({
               label: 'Remove',
               icon: Trash2,
@@ -438,7 +438,7 @@ export function TripMembersPage() {
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                {isOwner && m.role !== 'OWNER' ? (
+                {m.permissions?.canChangeRole ? (
                   <Select
                     size="sm"
                     className="w-[140px] sm:w-44"
@@ -521,7 +521,7 @@ export function TripMembersPage() {
                     </div>
                   </div>
                   <ProgressBar percent={selectedOverview.budget.usagePercent} />
-                  {canManage && (isOwner || selectedOverview.member.role !== 'OWNER') && (
+                  {selectedOverview.permissions?.canEditBudget && (
                     <form onSubmit={handleUpdateFriendBudget} className="flex items-end gap-2">
                       <div className="flex-1">
                         <Input

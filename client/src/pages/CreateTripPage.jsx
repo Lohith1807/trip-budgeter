@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { tripsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
 import { useToast } from '../context/ToastContext';
-import { parseInrInputToPaise } from '../utils/money';
 import { AlertBanner, Button, Card, DatePicker, Input, PageHeader } from '../components/ui';
 
 export function CreateTripPage() {
@@ -22,8 +21,7 @@ export function CreateTripPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    const budgetPaise = parseInrInputToPaise(form.budget);
-    if (budgetPaise === null || budgetPaise < 0) {
+    if (!form.budget.trim()) {
       return setError('Enter a valid INR budget');
     }
     setSubmitting(true);
@@ -32,7 +30,7 @@ export function CreateTripPage() {
         name: form.name.trim(),
         description: form.description.trim(),
         currency: 'INR',
-        budgetPaise,
+        budget: form.budget.trim(),
         startDate: form.startDate,
         endDate: form.endDate,
       });

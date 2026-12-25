@@ -237,21 +237,25 @@ export function ExpensesPage() {
                           >
                             <Split className="h-4 w-4" />
                           </Link>
-                          <Link
-                            to={`/trips/${tripId}/expenses/${e.id}/edit`}
-                            title="Edit expense"
-                            className="rounded-md p-1.5 text-muted transition-colors hover:bg-subtle hover:text-ink"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(e.id)}
-                            title="Delete expense"
-                            className="rounded-md p-1.5 text-muted transition-colors hover:bg-subtle hover:text-neg"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          {e.permissions?.canEdit !== false && (
+                            <Link
+                              to={`/trips/${tripId}/expenses/${e.id}/edit`}
+                              title="Edit expense"
+                              className="rounded-md p-1.5 text-muted transition-colors hover:bg-subtle hover:text-ink"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Link>
+                          )}
+                          {e.permissions?.canDelete !== false && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(e.id)}
+                              title="Delete expense"
+                              className="rounded-md p-1.5 text-muted transition-colors hover:bg-subtle hover:text-neg"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

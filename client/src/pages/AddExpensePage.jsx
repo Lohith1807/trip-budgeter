@@ -55,6 +55,7 @@ export function AddExpensePage() {
       />
       {error && <AlertBanner tone="danger">{error}</AlertBanner>}
       <ExpenseForm
+        tripId={tripId}
         members={members}
         currentUserId={user?.id}
         submitting={submitting}

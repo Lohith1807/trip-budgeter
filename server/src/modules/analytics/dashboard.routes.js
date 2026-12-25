@@ -96,6 +96,7 @@ router.get(
       totalBudgetPaise,
       totalSpentPaise,
       remainingBudgetPaise: totalBudgetPaise - totalSpentPaise,
+      utilizationPercent: totalBudgetPaise > 0 ? Math.floor((totalSpentPaise * 100) / totalBudgetPaise) : 0,
       warnings,
       upcomingTrips,
       trips: tripCards,

@@ -55,6 +55,7 @@ export function EditExpensePage() {
       <PageHeader title={`Edit expense · ${trip?.name || ''}`} subtitle={expense.title} />
       {error && <AlertBanner tone="danger">{error}</AlertBanner>}
       <ExpenseForm
+        tripId={tripId}
         members={members}
         currentUserId={user?.id}
         initialExpense={expense}

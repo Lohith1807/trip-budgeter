@@ -72,7 +72,35 @@ const updateExpenseSchema = z.object({
   customShares: z.array(customShareSchema).optional(),
 });
 
-function serializeExpense(exp, splits = [], receipt = null) {
+const previewSplitSchema = z.object({
+  tripId: z.string().min(1),
+  amount: z.union([z.number(), z.string()]).optional(),
+  amountPaise: z.number().int().optional(),
+  splitType: z.enum(SPLIT_TYPES).optional().default('EQUAL'),
+  paidBy: z.string().min(1).optional(),
+  participantIds: z.array(z.string()).optional(),
+  customShares: z.array(customShareSchema).optional(),
+});
+
+function formatPaiseINR(paise) {
+  const abs = Math.abs(paise);
+  const rupees = Math.floor(abs / 100);
+  const rem = String(abs % 100).padStart(2, '0');
+  return `${paise < 0 ? '-' : ''}₹${rupees.toLocaleString('en-IN')}.${rem}`;
+}
+
+function serializeExpense(exp, splits = [], receipt = null, viewer = null) {
+  let permissions;
+  if (viewer) {
+    const isCreator = String(exp.createdBy) === String(viewer.userId);
+    const isPayer = String(exp.paidBy?._id || exp.paidBy) === String(viewer.userId);
+    const isAdmin = ROLE_RANK[viewer.role] >= ROLE_RANK.ADMIN;
+    permissions = {
+      canEdit: isCreator || isPayer || isAdmin,
+      canDelete: isCreator || isAdmin,
+      canVerify: isAdmin,
+    };
+  }
   return {
     id: String(exp._id),
     tripId: String(exp.tripId),
@@ -107,10 +135,163 @@ function serializeExpense(exp, splits = [], receipt = null) {
       sharePaise: s.sharePaise,
       percentBps: s.percentBps,
     })),
+    ...(permissions ? { permissions } : {}),
     createdAt: exp.createdAt,
     updatedAt: exp.updatedAt,
   };
 }
+
+// POST /api/v1/expenses/preview-split — stateless split & unpaid preview calculation
+router.post(
+  '/expenses/preview-split',
+  authenticate,
+  validate({ body: previewSplitSchema }),
+  requireTripRole('MEMBER', (req) => req.body.tripId),
+  asyncHandler(async (req, res) => {
+    const members = await TripMember.find({ tripId: req.trip._id })
+      .populate('userId', 'name')
+      .lean();
+    const memberIdSet = new Set(members.map((m) => String(m.userId._id)));
+    const nameMap = new Map(members.map((m) => [String(m.userId._id), m.userId?.name || 'Member']));
+
+    let amountPaise = null;
+    if (req.body.amountPaise !== undefined) {
+      amountPaise = req.body.amountPaise;
+    } else if (req.body.amount !== undefined && String(req.body.amount).trim() !== '') {
+      try {
+        amountPaise = parseInrToPaise(req.body.amount);
+      } catch {
+        amountPaise = null;
+      }
+    }
+
+    const paidBy =
+      req.body.paidBy && memberIdSet.has(String(req.body.paidBy))
+        ? String(req.body.paidBy)
+        : req.user.id;
+    const paidByName = nameMap.get(paidBy) || 'Member';
+
+    if (!amountPaise || amountPaise <= 0) {
+      return sendSuccess(res, {
+        valid: false,
+        amountPaise: 0,
+        diffPaise: 0,
+        paidBy,
+        paidByName,
+        message: 'Enter amount above',
+        shares: [],
+        unpaidCandidates: [],
+      });
+    }
+
+    const splitType = req.body.splitType || 'EQUAL';
+    if (
+      (splitType === 'EQUAL' || splitType === 'INDIVIDUAL') &&
+      Array.isArray(req.body.participantIds) &&
+      req.body.participantIds.length === 0
+    ) {
+      return sendSuccess(res, {
+        valid: false,
+        amountPaise,
+        diffPaise: amountPaise,
+        paidBy,
+        paidByName,
+        message: 'Select at least one person',
+        shares: [],
+        unpaidCandidates: [],
+      });
+    }
+
+    if (splitType === 'CUSTOM_AMOUNT') {
+      const ids = [
+        ...new Set(
+          (req.body.participantIds || []).map(String).filter((id) => memberIdSet.has(id))
+        ),
+      ];
+      const customMap = new Map((req.body.customShares || []).map((cs) => [String(cs.userId), cs]));
+      let hasInvalidInput = false;
+      const shares = ids.map((uid) => {
+        const entry = customMap.get(uid);
+        let sharePaise = 0;
+        if (entry?.sharePaise !== undefined) {
+          sharePaise = entry.sharePaise;
+        } else if (entry?.amount !== undefined && String(entry.amount).trim() !== '') {
+          try {
+            sharePaise = parseInrToPaise(entry.amount);
+            if (sharePaise < 0) {
+              hasInvalidInput = true;
+              sharePaise = 0;
+            }
+          } catch {
+            hasInvalidInput = true;
+            sharePaise = 0;
+          }
+        }
+        return { userId: uid, name: nameMap.get(uid) || 'Member', sharePaise, percentBps: null };
+      });
+      const sumPaise = shares.reduce((acc, s) => acc + s.sharePaise, 0);
+      const diffPaise = amountPaise - sumPaise;
+      const valid = !hasInvalidInput && shares.length > 0 && diffPaise === 0;
+      const message =
+        shares.length === 0
+          ? 'Select at least one person'
+          : hasInvalidInput
+            ? 'Enter valid amounts'
+            : diffPaise === 0
+              ? `Matches ${formatPaiseINR(sumPaise)}`
+              : `${formatPaiseINR(Math.abs(diffPaise))} ${diffPaise > 0 ? 'remaining' : 'over'}`;
+
+      const unpaidCandidates = shares
+        .filter((s) => s.userId !== paidBy && s.sharePaise > 0)
+        .map((s) => ({ ...s, paidByName }));
+
+      return sendSuccess(res, {
+        valid,
+        amountPaise,
+        diffPaise,
+        paidBy,
+        paidByName,
+        message,
+        shares,
+        unpaidCandidates,
+      });
+    }
+
+    const computed = computeSplits({
+      amountPaise,
+      splitType,
+      paidBy,
+      participantIds: req.body.participantIds,
+      customShares: req.body.customShares,
+      memberIdSet,
+    });
+
+    const shares = computed.map((cs) => ({
+      userId: cs.userId,
+      name: nameMap.get(cs.userId) || 'Member',
+      sharePaise: cs.sharePaise,
+      percentBps: cs.percentBps,
+    }));
+
+    const unpaidCandidates =
+      splitType === 'INDIVIDUAL'
+        ? []
+        : shares
+            .filter((s) => s.userId !== paidBy && s.sharePaise > 0)
+            .map((s) => ({ ...s, paidByName }));
+
+    sendSuccess(res, {
+      valid: true,
+      amountPaise,
+      diffPaise: 0,
+      paidBy,
+      paidByName,
+      message: splitType === 'INDIVIDUAL' ? '' : `Divide evenly across ${shares.length}`,
+      shares,
+      unpaidCandidates,
+    });
+  })
+);
 
 // POST /api/v1/expenses
 router.post(
@@ -219,7 +400,12 @@ router.post(
       const responseBody = {
         success: true,
         message: 'Expense recorded',
-        data: { expense: serializeExpense(created, splitDocs) },
+        data: {
+          expense: serializeExpense(created, splitDocs, null, {
+            userId: req.user.id,
+            role: req.membership.role,
+          }),
+        },
       };
       await saveIdempotency(req, 201, responseBody, session);
       return responseBody;
@@ -317,7 +503,10 @@ router.get(
       res,
       {
         expenses: expenses.map((e) =>
-          serializeExpense(e, splitMap.get(String(e._id)) || [], e.receiptId || null)
+          serializeExpense(e, splitMap.get(String(e._id)) || [], e.receiptId || null, {
+            userId: req.user.id,
+            role: req.membership.role,
+          })
         ),
       },
       {
@@ -354,9 +543,14 @@ router.get(
   '/expenses/:expenseId',
   authenticate,
   asyncHandler(async (req, res) => {
-    const { expense } = await loadAuthorizedExpense(req);
+    const { expense, membership } = await loadAuthorizedExpense(req);
     const splits = await ExpenseSplit.find({ expenseId: expense._id }).populate('userId', 'name').lean();
-    sendSuccess(res, { expense: serializeExpense(expense, splits, expense.receiptId || null) });
+    sendSuccess(res, {
+      expense: serializeExpense(expense, splits, expense.receiptId || null, {
+        userId: req.user.id,
+        role: membership.role,
+      }),
+    });
   })
 );
 
@@ -458,7 +652,10 @@ router.patch(
         session
       );
 
-      return serializeExpense(expense, splitDocs);
+      return serializeExpense(expense, splitDocs, expense.receiptId || null, {
+        userId: req.user.id,
+        role: membership.role,
+      });
     });
 
     sendSuccess(res, { expense: updated }, { message: 'Expense updated' });

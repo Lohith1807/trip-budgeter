@@ -60,7 +60,7 @@ export function ExpenseSplitPage() {
   const payerName =
     expense.paidBy?.name || members.find((m) => m.userId === payerId)?.name || 'Member';
   const st = TRANSACTION_STATUS_META[expense.status] || TRANSACTION_STATUS_META.USER_REPORTED;
-  const canVerify = trip?.role === 'OWNER' || trip?.role === 'ADMIN';
+  const canVerify = Boolean(expense?.permissions?.canVerify);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">

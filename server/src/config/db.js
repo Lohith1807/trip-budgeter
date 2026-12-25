@@ -2,8 +2,6 @@ import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { logger } from './logger.js';
 
-let transactionsSupported = null;
-
 export async function connectDB(uri, { isWorker = false } = {}) {
   mongoose.set('strictQuery', true);
   const options = isWorker
@@ -29,26 +27,22 @@ export async function connectDB(uri, { isWorker = false } = {}) {
   if (!isWorker) {
     logger.info('MongoDB connected');
   }
-  transactionsSupported = null;
 }
 
 export async function disconnectDB() {
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }
-  transactionsSupported = null;
 }
 
 async function detectTransactionSupport() {
-  if (transactionsSupported !== null) return transactionsSupported;
   try {
     const admin = mongoose.connection.db.admin();
     const info = await admin.command({ hello: 1 });
-    transactionsSupported = Boolean(info.setName || info.msg === 'isdbgrid');
+    return Boolean(info.setName || info.msg === 'isdbgrid');
   } catch {
-    transactionsSupported = false;
+    return false;
   }
-  return transactionsSupported;
 }
 
 /**

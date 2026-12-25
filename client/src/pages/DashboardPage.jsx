@@ -38,10 +38,7 @@ export function DashboardPage() {
   if (loading) return <DashboardSkeleton />;
   if (error) return <AlertBanner tone="danger">{error}</AlertBanner>;
 
-  const utilized =
-    data.totalBudgetPaise > 0
-      ? Math.floor((data.totalSpentPaise * 100) / data.totalBudgetPaise)
-      : 0;
+  const utilized = data.utilizationPercent ?? 0;
 
   return (
     <div className="space-y-6">

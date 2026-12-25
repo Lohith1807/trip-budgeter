@@ -15,17 +15,22 @@ import { PAYMENT_METHODS, ROLE_RANK } from '../../utils/constants.js';
 
 const router = Router();
 
-const createSettlementSchema = z.object({
-  fromUserId: z.string().min(1),
-  toUserId: z.string().min(1),
-  type: z.enum(['SHOULD_GIVE', 'SHOULD_GET']).optional().default('SHOULD_GIVE'),
-  amountPaise: z.number().int().positive().optional(),
-  amount: z.union([z.number(), z.string()]).optional(),
-  paymentMethod: z.enum(PAYMENT_METHODS).optional().default('PhonePe'),
-  upiTransactionId: z.string().trim().max(64).optional().default(''),
-  notes: z.string().trim().max(500).optional().default(''),
-  settledDate: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date').optional(),
-});
+const createSettlementSchema = z
+  .object({
+    otherUserId: z.string().min(1).optional(),
+    fromUserId: z.string().min(1).optional(),
+    toUserId: z.string().min(1).optional(),
+    type: z.enum(['SHOULD_GIVE', 'SHOULD_GET']).optional().default('SHOULD_GIVE'),
+    amountPaise: z.number().int().positive().optional(),
+    amount: z.union([z.number(), z.string()]).optional(),
+    paymentMethod: z.enum(PAYMENT_METHODS).optional().default('PhonePe'),
+    upiTransactionId: z.string().trim().max(64).optional().default(''),
+    notes: z.string().trim().max(500).optional().default(''),
+    settledDate: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date').optional(),
+  })
+  .refine((d) => Boolean(d.otherUserId || (d.fromUserId && d.toUserId)), {
+    message: 'Select a trip member for this payment',
+  });
 
 const updateStatusSchema = z.object({
   action: z.enum(['CONFIRM', 'REJECT', 'MARK_PAID']),
@@ -34,7 +39,7 @@ const updateStatusSchema = z.object({
   notes: z.string().trim().max(500).optional(),
 });
 
-function serializeSettlement(st) {
+function serializeSettlement(st, viewer = null) {
   const userRef = (u) =>
     u && typeof u === 'object' && u._id
       ? {
@@ -47,11 +52,46 @@ function serializeSettlement(st) {
       : u
         ? { id: String(u) }
         : null;
+  const fromUser = userRef(st.fromUserId);
+  const toUser = userRef(st.toUserId);
+
+  let viewerFields = {};
+  if (viewer) {
+    const uid = String(viewer.userId);
+    const isPayer = fromUser?.id === uid;
+    const isReceiver = toUser?.id === uid;
+    const isOwner = ROLE_RANK[viewer.role] >= ROLE_RANK.OWNER;
+    const isOpen =
+      st.status === 'PENDING' ||
+      st.status === 'USER_REPORTED' ||
+      st.status === 'PENDING_VERIFICATION';
+    const direction = isPayer ? 'SHOULD_GIVE' : isReceiver ? 'SHOULD_GET' : 'OTHER';
+    const counterparty = isPayer ? toUser : isReceiver ? fromUser : null;
+    const typeLabel = isPayer
+      ? 'You should give'
+      : isReceiver
+        ? 'You should get'
+        : 'Recorded payment';
+    viewerFields = {
+      direction,
+      isOpen,
+      typeLabel,
+      counterpartyName: counterparty?.name || '',
+      counterpartyPhone: counterparty?.phone || '',
+      counterpartyUpiHandle: counterparty?.upiHandle || '',
+      permissions: {
+        canMarkPaid: isOpen && (isPayer || isOwner),
+        canConfirm: isOpen && (isReceiver || isOwner),
+        canReject: isOpen && (isReceiver || isOwner),
+      },
+    };
+  }
+
   return {
     id: String(st._id),
     tripId: String(st.tripId),
-    fromUser: userRef(st.fromUserId),
-    toUser: userRef(st.toUserId),
+    fromUser,
+    toUser,
     amountPaise: st.amountPaise,
     currency: st.currency,
     type: st.type || 'SHOULD_GIVE',
@@ -65,6 +105,7 @@ function serializeSettlement(st) {
     settledDate: st.settledDate,
     createdAt: st.createdAt,
     updatedAt: st.updatedAt,
+    ...viewerFields,
   };
 }
 
@@ -76,12 +117,35 @@ router.get(
   asyncHandler(async (req, res) => {
     const filter = { tripId: req.trip._id };
     if (req.query.status) filter.status = req.query.status;
-    const rows = await Settlement.find(filter)
-      .populate('fromUserId', 'name email phone upiHandle')
-      .populate('toUserId', 'name email phone upiHandle')
-      .sort({ createdAt: -1 })
-      .lean();
-    sendSuccess(res, { settlements: rows.map(serializeSettlement) });
+    const [rows, memberRows] = await Promise.all([
+      Settlement.find(filter)
+        .populate('fromUserId', 'name email phone upiHandle')
+        .populate('toUserId', 'name email phone upiHandle')
+        .sort({ createdAt: -1 })
+        .lean(),
+      TripMember.find({ tripId: req.trip._id })
+        .populate('userId', 'name email phone upiHandle')
+        .sort({ joinedAt: 1 })
+        .lean(),
+    ]);
+
+    const viewer = { userId: req.user.id, role: req.membership.role };
+    const otherMembers = memberRows
+      .filter((m) => m.userId && String(m.userId._id) !== req.user.id)
+      .map((m) => ({
+        userId: String(m.userId._id),
+        name: m.userId.name,
+        email: m.userId.email || '',
+        phone: m.userId.phone || '',
+        upiHandle: m.userId.upiHandle || '',
+        role: m.role,
+      }));
+
+    sendSuccess(res, {
+      settlements: rows.map((row) => serializeSettlement(row, viewer)),
+      otherMembers,
+      permissions: { canRecord: otherMembers.length > 0 },
+    });
   })
 );
 
@@ -94,8 +158,18 @@ router.post(
   validate({ body: createSettlementSchema }),
   checkIdempotency('settlement:create'),
   asyncHandler(async (req, res) => {
-    const { fromUserId, toUserId } = req.body;
-    if (fromUserId === toUserId) {
+    let fromUserId = req.body.fromUserId;
+    let toUserId = req.body.toUserId;
+    if (req.body.otherUserId) {
+      if (req.body.type === 'SHOULD_GET') {
+        fromUserId = req.body.otherUserId;
+        toUserId = req.user.id;
+      } else {
+        fromUserId = req.user.id;
+        toUserId = req.body.otherUserId;
+      }
+    }
+    if (String(fromUserId) === String(toUserId)) {
       throw Errors.badRequest('Payer and receiver must be different users');
     }
 
@@ -152,14 +226,19 @@ router.post(
       );
 
       const populated = await Settlement.findById(created._id, null, sessionOpts(session))
-        .populate('fromUserId', 'name email')
-        .populate('toUserId', 'name email')
+        .populate('fromUserId', 'name email phone upiHandle')
+        .populate('toUserId', 'name email phone upiHandle')
         .lean();
 
       const body = {
         success: true,
         message: 'Repayment recorded as USER_REPORTED. Receiver must confirm receipt to complete.',
-        data: { settlement: serializeSettlement(populated) },
+        data: {
+          settlement: serializeSettlement(populated, {
+            userId: req.user.id,
+            role: req.membership.role,
+          }),
+        },
       };
       await saveIdempotency(req, 201, body, session);
       return body;
@@ -183,7 +262,9 @@ router.get(
     if (!st) throw Errors.notFound('Settlement not found');
     const member = await TripMember.findOne({ tripId: st.tripId, userId: req.user.id }).lean();
     if (!member) throw Errors.forbidden('You do not have access to this settlement');
-    sendSuccess(res, { settlement: serializeSettlement(st) });
+    sendSuccess(res, {
+      settlement: serializeSettlement(st, { userId: req.user.id, role: member.role }),
+    });
   })
 );
 
@@ -230,13 +311,15 @@ router.patch(
       });
 
       const populated = await Settlement.findById(st._id)
-        .populate('fromUserId', 'name email')
-        .populate('toUserId', 'name email')
+        .populate('fromUserId', 'name email phone upiHandle')
+        .populate('toUserId', 'name email phone upiHandle')
         .lean();
 
       return sendSuccess(
         res,
-        { settlement: serializeSettlement(populated) },
+        {
+          settlement: serializeSettlement(populated, { userId: req.user.id, role: member.role }),
+        },
         { message: 'Marked as paid — awaiting receiver confirmation' }
       );
     }
@@ -267,7 +350,9 @@ router.patch(
 
     sendSuccess(
       res,
-      { settlement: serializeSettlement(populated) },
+      {
+        settlement: serializeSettlement(populated, { userId: req.user.id, role: member.role }),
+      },
       { message: st.status === 'COMPLETED' ? 'Settlement confirmed' : 'Settlement rejected' }
     );
   })

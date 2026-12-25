@@ -55,24 +55,21 @@ export function AnalyticsPage() {
 
       {/* Budget threshold row — quiet neutral cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {[75, 90, 100].map((t) => {
-          const hit = data.usagePercent >= t;
-          return (
-            <Card key={t} className="p-4 sm:p-5">
-              <div className="text-xs text-muted">{t}% budget mark</div>
-              <div className="num mt-2 font-mono text-2xl font-medium tracking-tight text-ink">
-                {formatINR(Math.floor((data.budgetPaise * t) / 100))}
-              </div>
-              <div
-                className={`mt-2 text-xs ${
-                  hit ? (t >= 90 ? 'text-neg' : 'text-warn') : 'text-muted'
-                }`}
-              >
-                {hit ? `Reached at ${data.usagePercent}%` : 'Not reached'}
-              </div>
-            </Card>
-          );
-        })}
+        {(data.thresholds || []).map(({ threshold, targetPaise, reached }) => (
+          <Card key={threshold} className="p-4 sm:p-5">
+            <div className="text-xs text-muted">{threshold}% budget mark</div>
+            <div className="num mt-2 font-mono text-2xl font-medium tracking-tight text-ink">
+              {formatINR(targetPaise)}
+            </div>
+            <div
+              className={`mt-2 text-xs ${
+                reached ? (threshold >= 90 ? 'text-neg' : 'text-warn') : 'text-muted'
+              }`}
+            >
+              {reached ? `Reached at ${data.usagePercent}%` : 'Not reached'}
+            </div>
+          </Card>
+        ))}
       </div>
 
       {/* One lead chart (8 cols) + quiet ranked category list (4 cols) */}
@@ -124,26 +121,22 @@ export function AnalyticsPage() {
             <p className="py-12 text-center text-xs text-muted">No category data yet</p>
           ) : (
             <div className="space-y-4">
-              {data.categories.map((c, idx) => {
-                const pct =
-                  data.spentPaise > 0 ? Math.round((c.amountPaise * 100) / data.spentPaise) : 0;
-                return (
-                  <div key={c.category} className="space-y-1.5">
-                    <div className="flex items-baseline justify-between text-xs">
-                      <span className="text-ink">{c.category}</span>
-                      <span className="num font-mono text-muted">
-                        {formatINR(c.amountPaise)} · {pct}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
-                      <div
-                        className={`h-1.5 rounded-full ${idx === 0 ? 'bg-brand' : 'bg-muted/50'}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
+              {data.categories.map((c, idx) => (
+                <div key={c.category} className="space-y-1.5">
+                  <div className="flex items-baseline justify-between text-xs">
+                    <span className="text-ink">{c.category}</span>
+                    <span className="num font-mono text-muted">
+                      {formatINR(c.amountPaise)} · {c.percent}%
+                    </span>
                   </div>
-                );
-              })}
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                    <div
+                      className={`h-1.5 rounded-full ${idx === 0 ? 'bg-brand' : 'bg-muted/50'}`}
+                      style={{ width: `${c.percent}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </Card>
@@ -156,25 +149,21 @@ export function AnalyticsPage() {
           <p className="py-8 text-center text-xs text-muted">No payments yet</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {data.paymentMethods.map((pm, idx) => {
-              const pct =
-                data.spentPaise > 0 ? Math.round((pm.amountPaise * 100) / data.spentPaise) : 0;
-              return (
-                <div key={pm.paymentMethod} className="space-y-1.5">
-                  <div className="text-xs text-muted">{pm.paymentMethod}</div>
-                  <div className="num font-mono text-lg font-medium text-ink">
-                    {formatINR(pm.amountPaise)}
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
-                    <div
-                      className={`h-1.5 rounded-full ${idx === 0 ? 'bg-brand' : 'bg-muted/50'}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="num text-xs text-muted">{pct}% of spend</div>
+            {data.paymentMethods.map((pm, idx) => (
+              <div key={pm.paymentMethod} className="space-y-1.5">
+                <div className="text-xs text-muted">{pm.paymentMethod}</div>
+                <div className="num font-mono text-lg font-medium text-ink">
+                  {formatINR(pm.amountPaise)}
                 </div>
-              );
-            })}
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+                  <div
+                    className={`h-1.5 rounded-full ${idx === 0 ? 'bg-brand' : 'bg-muted/50'}`}
+                    style={{ width: `${pm.percent}%` }}
+                  />
+                </div>
+                <div className="num text-xs text-muted">{pm.percent}% of spend</div>
+              </div>
+            ))}
           </div>
         )}
       </Card>

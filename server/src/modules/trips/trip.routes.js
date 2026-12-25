@@ -68,7 +68,22 @@ export function buildBudgetSummary(budgetPaise, spentPaise) {
   };
 }
 
+function buildTripPermissions(role) {
+  const isOwner = role === TRIP_ROLES.OWNER;
+  const isManager = role === TRIP_ROLES.OWNER || role === TRIP_ROLES.ADMIN;
+  return {
+    canEditTrip: isManager,
+    canEditBudget: isManager,
+    canCompleteTrip: isOwner,
+    canDeleteTrip: isOwner,
+    canManageMembers: isManager,
+    canVerifyExpenses: isManager,
+    canRecordSettlement: Boolean(role),
+  };
+}
+
 function serializeTrip(trip, extras = {}) {
+  const permissions = extras.role ? buildTripPermissions(extras.role) : undefined;
   return {
     id: String(trip._id),
     name: trip.name,
@@ -81,6 +96,7 @@ function serializeTrip(trip, extras = {}) {
     ownerId: String(trip.ownerId),
     createdAt: trip.createdAt,
     updatedAt: trip.updatedAt,
+    ...(permissions ? { permissions } : {}),
     ...extras,
   };
 }

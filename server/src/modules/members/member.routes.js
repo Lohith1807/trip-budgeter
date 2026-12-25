@@ -170,20 +170,43 @@ router.get(
       };
     }
 
-    const members = rows.map((r) => ({
-      id: String(r._id),
-      tripId: String(r.tripId),
-      userId: String(r.userId._id),
-      name: r.userId.name,
-      email: r.userId.email || '',
-      phone: r.userId.phone || '',
-      upiHandle: r.userId.upiHandle || '',
-      role: r.role,
-      joinedAt: r.joinedAt,
-      isSelf: String(r.userId._id) === req.user.id,
-    }));
+    const isOwner = req.membership.role === TRIP_ROLES.OWNER;
+    const isManager = ROLE_RANK[req.membership.role] >= ROLE_RANK.ADMIN;
 
-    sendSuccess(res, { members, myBudget, currentUserRole: req.membership.role });
+    const members = rows.map((r) => {
+      const isSelf = String(r.userId._id) === req.user.id;
+      return {
+        id: String(r._id),
+        tripId: String(r.tripId),
+        userId: String(r.userId._id),
+        name: r.userId.name,
+        email: r.userId.email || '',
+        phone: r.userId.phone || '',
+        upiHandle: r.userId.upiHandle || '',
+        role: r.role,
+        joinedAt: r.joinedAt,
+        isSelf,
+        permissions: {
+          canViewOverview: isManager || isSelf,
+          canChangeRole: isOwner && r.role !== TRIP_ROLES.OWNER,
+          canRemove:
+            isManager &&
+            r.role !== TRIP_ROLES.OWNER &&
+            (isOwner || r.role === TRIP_ROLES.MEMBER),
+        },
+      };
+    });
+
+    sendSuccess(res, {
+      members,
+      myBudget,
+      currentUserRole: req.membership.role,
+      permissions: {
+        canInvite: isManager,
+        canChangeRoles: isOwner,
+        canImportContacts: isManager,
+      },
+    });
   })
 );
 
@@ -277,6 +300,10 @@ router.get(
         upiHandle: member.userId.upiHandle || '',
         role: member.role,
         isSelf,
+      },
+      permissions: {
+        canEditBudget:
+          isAdmin && (req.membership.role === TRIP_ROLES.OWNER || member.role !== TRIP_ROLES.OWNER),
       },
       budget: buildBudgetSummary(member.personalBudgetPaise || 0, spentPaise),
       expenses: expenses.map((e) => ({

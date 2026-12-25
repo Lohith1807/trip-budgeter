@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Upload, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Button, Card, DatePicker, Input, Select, Avatar, AlertBanner } from './ui';
 import { PaymentLogo } from './PaymentLogo';
+import { expensesApi } from '../api/endpoints';
 import { compressReceiptFile, formatBytes } from '../utils/imageCompress';
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS, SPLIT_TYPES } from '../utils/constants';
-import { formatINR, paiseToInput, parseInrInputToPaise } from '../utils/money';
+import { formatINR, paiseToInput } from '../utils/money';
 
 export function ExpenseForm({
+  tripId,
   members = [],
   currentUserId,
   initialExpense = null,
@@ -53,53 +55,45 @@ export function ExpenseForm({
   });
   const [receiptFile, setReceiptFile] = useState(null);
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState({
+    valid: false,
+    amountPaise: initialExpense?.amountPaise || 0,
+    diffPaise: 0,
+    message: 'Enter amount above',
+    shares: [],
+    unpaidCandidates: [],
+  });
 
-  const amountPaise = useMemo(() => parseInrInputToPaise(amountInput) || 0, [amountInput]);
-
-  const preview = useMemo(() => {
-    if (splitType === 'INDIVIDUAL') {
-      const target = selectedIds[0] || paidBy;
-      return {
-        valid: amountPaise > 0 && Boolean(target),
-        shares: target ? [{ userId: target, sharePaise: amountPaise }] : [],
-        message: 'Assigned to one person',
-      };
-    }
-    if (splitType === 'EQUAL') {
-      const count = selectedIds.length;
-      if (!count || amountPaise <= 0) {
-        return { valid: false, shares: [], message: 'Select participants and enter an amount' };
+  useEffect(() => {
+    if (!tripId) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const data = await expensesApi.previewSplit({
+          tripId,
+          amount: amountInput,
+          splitType,
+          paidBy,
+          participantIds: selectedIds,
+          ...(splitType === 'CUSTOM_AMOUNT'
+            ? {
+                customShares: selectedIds.map((uid) => ({
+                  userId: uid,
+                  amount: customAmounts[uid] || '0',
+                })),
+              }
+            : {}),
+        });
+        if (!cancelled) setPreview(data);
+      } catch {
+        // Keep last valid preview if request fails
       }
-      const base = Math.floor(amountPaise / count);
-      const rem = amountPaise - base * count;
-      const shares = selectedIds.map((uid, i) => ({
-        userId: uid,
-        sharePaise: i < rem ? base + 1 : base,
-      }));
-      return {
-        valid: true,
-        shares,
-        message: `Exact total ${formatINR(amountPaise, { showDecimals: true })}`,
-      };
-    }
-    if (splitType === 'CUSTOM_AMOUNT') {
-      const rows = selectedIds.map((uid) => ({
-        userId: uid,
-        sharePaise: parseInrInputToPaise(customAmounts[uid] || '0') || 0,
-      }));
-      const sum = rows.reduce((a, r) => a + r.sharePaise, 0);
-      const diff = amountPaise - sum;
-      return {
-        valid: amountPaise > 0 && rows.length > 0 && diff === 0,
-        shares: rows,
-        message:
-          diff === 0
-            ? `Matches ${formatINR(sum, { showDecimals: true })}`
-            : `${formatINR(Math.abs(diff), { showDecimals: true })} ${diff > 0 ? 'remaining' : 'over'}`,
-      };
-    }
-    return { valid: false, shares: [], message: '' };
-  }, [splitType, selectedIds, amountPaise, paidBy, customAmounts]);
+    }, 100);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [tripId, amountInput, splitType, paidBy, selectedIds, customAmounts]);
 
   const toggleParticipant = (uid) => {
     if (splitType === 'INDIVIDUAL') {
@@ -117,22 +111,14 @@ export function ExpenseForm({
     );
   };
 
-  const unpaidSelected = useMemo(
-    () =>
-      !initialExpense && splitType !== 'INDIVIDUAL'
-        ? selectedIds.filter((uid) => uid !== paidBy && unpaidIds.includes(uid))
-        : [],
-    [initialExpense, splitType, selectedIds, paidBy, unpaidIds]
-  );
-
   const handleSubmit = (e) => {
     e.preventDefault();
     setError('');
     if (!title.trim() || title.trim().length < 2) {
       return setError('Enter a purchase name');
     }
-    if (!amountPaise || amountPaise <= 0) {
-      return setError('Enter a valid amount greater than zero');
+    if (!String(amountInput).trim()) {
+      return setError('Enter an amount greater than zero');
     }
     if (!preview.valid) {
       return setError(preview.message || 'Check the split shares');
@@ -141,7 +127,7 @@ export function ExpenseForm({
     onSubmit(
       {
         title: title.trim(),
-        amountPaise,
+        amount: String(amountInput).trim(),
         category,
         paymentMethod,
         upiTransactionId: upiTransactionId.trim(),
@@ -150,12 +136,12 @@ export function ExpenseForm({
         notes: notes.trim(),
         splitType,
         participantIds: selectedIds,
-        ...(!initialExpense && unpaidSelected.length > 0 ? { unpaidUserIds: unpaidSelected } : {}),
+        ...(!initialExpense && unpaidIds.length > 0 ? { unpaidUserIds: unpaidIds } : {}),
         ...(splitType === 'CUSTOM_AMOUNT'
           ? {
               customShares: selectedIds.map((uid) => ({
                 userId: uid,
-                sharePaise: parseInrInputToPaise(customAmounts[uid] || '0') || 0,
+                amount: customAmounts[uid] || '0',
               })),
             }
           : {}),
@@ -342,7 +328,7 @@ export function ExpenseForm({
         </div>
 
         {/* Before saving, tick who didn't pay yet so it appears on their home screen */}
-        {!initialExpense && splitType !== 'INDIVIDUAL' && selectedIds.filter((uid) => uid !== paidBy).length > 0 && (
+        {!initialExpense && (preview.unpaidCandidates || []).length > 0 && (
           <div className="space-y-2 rounded-lg border border-line bg-subtle/60 p-3">
             <div className="text-xs font-medium text-ink">
               Who didn&apos;t pay yet?
@@ -351,33 +337,28 @@ export function ExpenseForm({
               Ticked members will see a payment reminder on their home screen
             </p>
             <div className="space-y-1.5 pt-1">
-              {selectedIds
-                .filter((uid) => uid !== paidBy)
-                .map((uid) => {
-                  const m = members.find((x) => x.userId === uid);
-                  const sr = preview.shares.find((s) => s.userId === uid);
-                  if (!m) return null;
-                  const checked = unpaidIds.includes(uid);
-                  return (
-                    <label
-                      key={uid}
-                      className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-colors hover:bg-surface"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleUnpaid(uid)}
-                        className="h-4 w-4 accent-teal-700"
-                      />
-                      <span className="flex-1 truncate text-ink">{m.name}</span>
-                      <span className="num font-mono text-muted">
-                        {sr ? formatINR(sr.sharePaise, { showDecimals: true }) : '—'}
-                      </span>
-                    </label>
-                  );
-                })}
+              {preview.unpaidCandidates.map((c) => {
+                const checked = unpaidIds.includes(c.userId);
+                return (
+                  <label
+                    key={c.userId}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-colors hover:bg-surface"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleUnpaid(c.userId)}
+                      className="h-4 w-4 accent-teal-700"
+                    />
+                    <span className="flex-1 truncate text-ink">{c.name}</span>
+                    <span className="num font-mono text-muted">
+                      {formatINR(c.sharePaise, { showDecimals: true })}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
-            {unpaidSelected.length > 0 && (
+            {preview.unpaidCandidates.some((c) => unpaidIds.includes(c.userId)) && (
               <div className="border-t border-line pt-2 text-xs text-ink2">
                 Reminder: <span className="font-medium text-ink">You have to pay</span> for{' '}
                 <span className="font-medium text-ink">{title.trim() || 'this expense'}</span>
@@ -395,7 +376,7 @@ export function ExpenseForm({
           <Button type="submit" loading={submitting} className="flex-[2]">
             {initialExpense
               ? 'Save changes'
-              : `Save ${amountPaise > 0 ? formatINR(amountPaise) : 'expense'}`}
+              : `Save ${preview.amountPaise > 0 ? formatINR(preview.amountPaise) : 'expense'}`}
           </Button>
         </div>
       </Card>

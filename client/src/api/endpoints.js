@@ -61,11 +61,15 @@ export const expensesApi = {
   },
   updateSplits: (expenseId, payload) =>
     api.post(`/expenses/${expenseId}/splits`, payload).then((r) => r.data.data),
+  previewSplit: (payload) =>
+    api.post('/expenses/preview-split', payload).then((r) => r.data.data),
 };
 
 export const settlementsApi = {
   list: (tripId, params) =>
     api.get(`/trips/${tripId}/settlements`, { params }).then((r) => r.data.data.settlements),
+  bundle: (tripId, params) =>
+    api.get(`/trips/${tripId}/settlements`, { params }).then((r) => r.data.data),
   create: (tripId, payload, idempotencyKey = makeIdempotencyKey()) =>
     api
       .post(`/trips/${tripId}/settlements`, payload, {

@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Check, HandCoins, ReceiptText, X } from 'lucide-react';
-import { expensesApi, membersApi, settlementsApi, tripsApi } from '../api/endpoints';
+import { expensesApi, settlementsApi, tripsApi } from '../api/endpoints';
 import { getApiError } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PaymentLogo } from '../components/PaymentLogo';
 import { ReceiptPreview } from '../components/ReceiptPreview';
@@ -19,15 +18,14 @@ import {
   SettlementsSkeleton,
   StatusDot,
 } from '../components/ui';
-import { formatDateShort, formatINR, parseInrInputToPaise, pluralize } from '../utils/money';
+import { formatDateShort, formatINR, pluralize } from '../utils/money';
 import { PAYMENT_METHODS, TRANSACTION_STATUS_META } from '../utils/constants';
 
 export function SettlementsPage() {
   const { tripId } = useParams();
-  const { user } = useAuth();
   const toast = useToast();
   const [trip, setTrip] = useState(null);
-  const [members, setMembers] = useState([]);
+  const [otherMembers, setOtherMembers] = useState([]);
   const [settlements, setSettlements] = useState([]);
   const [payments, setPayments] = useState([]);
   const [form, setForm] = useState({
@@ -47,19 +45,18 @@ export function SettlementsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [t, m, s, expRes] = await Promise.all([
+      const [t, bundle, expRes] = await Promise.all([
         tripsApi.get(tripId),
-        membersApi.list(tripId),
-        settlementsApi.list(tripId),
+        settlementsApi.bundle(tripId),
         expensesApi.list(tripId, { limit: 100 }),
       ]);
+      const others = bundle.otherMembers || [];
       setTrip(t);
-      setMembers(m);
-      setSettlements(s);
+      setOtherMembers(others);
+      setSettlements(bundle.settlements || []);
       setPayments(expRes?.data?.expenses || []);
-      if (!form.otherUserId) {
-        const other = m.find((x) => x.userId !== user?.id) || m[0];
-        if (other) setForm((f) => ({ ...f, otherUserId: other.userId }));
+      if (!form.otherUserId && others[0]) {
+        setForm((f) => ({ ...f, otherUserId: others[0].userId }));
       }
     } catch (err) {
       setError(getApiError(err));
@@ -72,9 +69,8 @@ export function SettlementsPage() {
     load();
   }, [tripId]);
 
-  const otherMembers = members.filter((m) => m.userId !== user?.id);
-  const selectedOther = otherMembers.find((m) => m.userId === form.otherUserId) || otherMembers[0];
-  const amountPaisePreview = parseInrInputToPaise(form.amount) || 0;
+  const selectedOther =
+    otherMembers.find((m) => m.userId === form.otherUserId) || otherMembers[0];
 
   const handleRecord = async (e) => {
     e.preventDefault();
@@ -82,22 +78,16 @@ export function SettlementsPage() {
     if (!selectedOther) {
       return setError('Add another member to the trip first');
     }
-    const amountPaise = parseInrInputToPaise(form.amount);
-    if (!amountPaise || amountPaise <= 0) {
+    if (!form.amount.trim()) {
       return setError('Enter a valid amount');
     }
 
-    // Always store fromUserId = payer, toUserId = receiver so balances stay exact
-    const fromUserId = form.type === 'SHOULD_GIVE' ? user.id : selectedOther.userId;
-    const toUserId = form.type === 'SHOULD_GIVE' ? selectedOther.userId : user.id;
-
     setSubmitting(true);
     try {
-      await settlementsApi.create(tripId, {
+      const created = await settlementsApi.create(tripId, {
         type: form.type,
-        fromUserId,
-        toUserId,
-        amountPaise,
+        otherUserId: selectedOther.userId,
+        amount: form.amount.trim(),
         paymentMethod: form.paymentMethod,
         upiTransactionId: form.upiTransactionId.trim(),
         notes: form.notes.trim(),
@@ -105,8 +95,8 @@ export function SettlementsPage() {
       setForm((f) => ({ ...f, amount: '', upiTransactionId: '', notes: '' }));
       toast.success(
         form.type === 'SHOULD_GIVE'
-          ? `Added: pay ${formatINR(amountPaise)} to ${selectedOther.name}`
-          : `Added: get ${formatINR(amountPaise)} from ${selectedOther.name}`
+          ? `Added: pay ${formatINR(created.amountPaise)} to ${selectedOther.name}`
+          : `Added: get ${formatINR(created.amountPaise)} from ${selectedOther.name}`
       );
       await load();
     } catch (err) {
@@ -138,20 +128,20 @@ export function SettlementsPage() {
   };
 
   const openSettlementModal = (st) => {
-    const iShouldPay = st.fromUser?.id === user?.id;
-    const iShouldGet = st.toUser?.id === user?.id;
-    const direction = iShouldPay ? 'YOU_OWE' : iShouldGet ? 'OWED_TO_YOU' : 'VIEW';
+    const direction =
+      st.direction === 'SHOULD_GIVE'
+        ? 'YOU_OWE'
+        : st.direction === 'SHOULD_GET'
+          ? 'OWED_TO_YOU'
+          : 'VIEW';
     setSelectedSettlement({
       id: st.id,
       tripName: trip?.name || '',
       direction,
-      canConfirmAsOwner: trip?.role === 'OWNER' && !iShouldPay,
-      counterpartyName: iShouldPay
-        ? st.toUser?.name || 'Member'
-        : st.fromUser?.name || 'Member',
-      counterpartyUpiHandle: iShouldPay
-        ? st.toUser?.upiHandle || ''
-        : st.fromUser?.upiHandle || '',
+      canConfirmAsOwner: Boolean(st.permissions?.canConfirm),
+      counterpartyName:
+        st.counterpartyName || st.toUser?.name || st.fromUser?.name || 'Member',
+      counterpartyUpiHandle: st.counterpartyUpiHandle || '',
       fromName: st.fromUser?.name || 'Member',
       toName: st.toUser?.name || 'Member',
       amountPaise: st.amountPaise,
@@ -243,20 +233,17 @@ export function SettlementsPage() {
 
           <div className="flex flex-col gap-3 sm:col-span-2 lg:col-span-4 sm:flex-row sm:items-center sm:justify-between border-t border-line pt-4">
             <div className="text-xs text-muted">
-              {selectedOther && amountPaisePreview > 0 ? (
+              {selectedOther && form.amount.trim() ? (
                 form.type === 'SHOULD_GIVE' ? (
                   <>
-                    Shows on your home screen:{' '}
-                    <span className="font-medium text-ink">
-                      You have to pay {formatINR(amountPaisePreview)} to {selectedOther.name}
-                    </span>
+                    Shows on your home screen as payable to{' '}
+                    <span className="font-medium text-ink">{selectedOther.name}</span>
                   </>
                 ) : (
                   <>
-                    Shows on {selectedOther.name}&apos;s home screen:{' '}
-                    <span className="font-medium text-ink">
-                      You have to pay {formatINR(amountPaisePreview)} to {user?.name}
-                    </span>
+                    Shows on{' '}
+                    <span className="font-medium text-ink">{selectedOther.name}</span>
+                    &apos;s home screen as payable to you
                   </>
                 )
               ) : form.type === 'SHOULD_GIVE' ? (
@@ -290,10 +277,7 @@ export function SettlementsPage() {
             {settlements.map((st) => {
               const meta =
                 TRANSACTION_STATUS_META[st.status] || TRANSACTION_STATUS_META.USER_REPORTED;
-              const iShouldPay = st.fromUser?.id === user?.id;
-              const iShouldGet = st.toUser?.id === user?.id;
-              const isOpen = st.status !== 'COMPLETED' && st.status !== 'REJECTED';
-              const canConfirm = isOpen && (iShouldGet || trip?.role === 'OWNER');
+              const perms = st.permissions || {};
 
               return (
                 <div
@@ -311,22 +295,14 @@ export function SettlementsPage() {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-ink">
-                      {iShouldPay
+                      {st.direction === 'SHOULD_GIVE'
                         ? `You should pay ${st.toUser?.name}`
-                        : iShouldGet
+                        : st.direction === 'SHOULD_GET'
                           ? `${st.fromUser?.name} should pay you`
                           : `${st.fromUser?.name} to ${st.toUser?.name}`}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                      <span>
-                        {iShouldPay
-                          ? 'Should give'
-                          : iShouldGet
-                            ? 'Should get'
-                            : st.type === 'SHOULD_GET'
-                              ? 'Should get'
-                              : 'Should give'}
-                      </span>
+                      <span>{st.typeLabel || 'Settlement'}</span>
                       <span>· {formatDateShort(st.settledDate)}</span>
                       <span className="inline-flex items-center gap-1">
                         · <PaymentLogo method={st.paymentMethod} size={13} />
@@ -340,9 +316,9 @@ export function SettlementsPage() {
                     <div className="text-right">
                       <div
                         className={`num font-mono text-sm font-medium ${
-                          iShouldPay && isOpen
+                          st.direction === 'SHOULD_GIVE' && st.isOpen
                             ? 'text-neg'
-                            : iShouldGet && isOpen
+                            : st.direction === 'SHOULD_GET' && st.isOpen
                               ? 'text-pos'
                               : 'text-ink'
                         }`}
@@ -356,7 +332,7 @@ export function SettlementsPage() {
 
                     {/* Desktop quick buttons; mobile taps row to open popup */}
                     <div className="hidden items-center gap-1.5 sm:flex">
-                      {iShouldPay && st.status === 'PENDING' && (
+                      {perms.canMarkPaid && st.status === 'PENDING' && (
                         <Button
                           size="sm"
                           variant="secondary"
@@ -366,7 +342,7 @@ export function SettlementsPage() {
                           Paid in cash
                         </Button>
                       )}
-                      {canConfirm && (
+                      {perms.canConfirm && (
                         <>
                           <Button
                             size="sm"

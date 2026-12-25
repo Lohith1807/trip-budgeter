@@ -38,21 +38,37 @@ async function computeAnalytics(trip) {
     byMethod.set(e.paymentMethod, (byMethod.get(e.paymentMethod) || 0) + e.amountPaise);
   }
 
+  const summary = buildBudgetSummary(trip.budgetPaise, spentPaise);
+  const thresholds = [75, 90, 100].map((threshold) => ({
+    threshold,
+    targetPaise: Math.round((trip.budgetPaise * threshold) / 100),
+    reached: summary.usagePercent >= threshold,
+  }));
+
   return {
     tripId: String(trip._id),
     tripName: trip.name,
     currency: trip.currency,
     transactionCount: expenses.length,
     pendingSettlementCount,
-    ...buildBudgetSummary(trip.budgetPaise, spentPaise),
+    ...summary,
+    thresholds,
     categories: [...byCategory.entries()]
-      .map(([category, amountPaise]) => ({ category, amountPaise }))
+      .map(([category, amountPaise]) => ({
+        category,
+        amountPaise,
+        percent: spentPaise > 0 ? Math.round((amountPaise / spentPaise) * 100) : 0,
+      }))
       .sort((a, b) => b.amountPaise - a.amountPaise),
     daily: [...byDaily.entries()]
       .map(([date, amountPaise]) => ({ date, amountPaise }))
       .sort((a, b) => a.date.localeCompare(b.date)),
     paymentMethods: [...byMethod.entries()]
-      .map(([paymentMethod, amountPaise]) => ({ paymentMethod, amountPaise }))
+      .map(([paymentMethod, amountPaise]) => ({
+        paymentMethod,
+        amountPaise,
+        percent: spentPaise > 0 ? Math.round((amountPaise / spentPaise) * 100) : 0,
+      }))
       .sort((a, b) => b.amountPaise - a.amountPaise),
     members: balanceData.balances,
   };

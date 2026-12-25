@@ -23,7 +23,6 @@ import {
   formatDateShort,
   formatINR,
   paiseToInput,
-  parseInrInputToPaise,
   pluralize,
 } from '../utils/money';
 import { ROLE_LABEL, TRANSACTION_STATUS_META } from '../utils/constants';
@@ -62,10 +61,8 @@ export function TripDetailsPage() {
 
   const handleSaveBudget = async (e) => {
     e.preventDefault();
-    const paise = parseInrInputToPaise(budgetInput);
-    if (paise === null || paise < 0) return;
     try {
-      await tripsApi.updateBudget(tripId, { budgetPaise: paise });
+      await tripsApi.updateBudget(tripId, { budget: budgetInput.trim() });
       setEditingBudget(false);
       toast.success('Trip budget updated');
       await load();
@@ -111,7 +108,7 @@ export function TripDetailsPage() {
   if (error) return <AlertBanner tone="danger">{error}</AlertBanner>;
 
   const { trip } = summary;
-  const canManage = trip.role === 'OWNER' || trip.role === 'ADMIN';
+  const perms = trip.permissions || {};
 
   return (
     <div className="space-y-6">
@@ -127,7 +124,7 @@ export function TripDetailsPage() {
                 Add expense
               </Button>
             </Link>
-            {trip.role === 'OWNER' && (
+            {perms.canCompleteTrip && (
               <>
                 <Button variant="secondary" size="sm" onClick={handleToggleCompleted}>
                   {trip.status === 'ACTIVE' ? (
@@ -142,10 +139,12 @@ export function TripDetailsPage() {
                     </>
                   )}
                 </Button>
-                <Button variant="danger" size="sm" onClick={handleDeleteTrip}>
-                  <Trash2 className="h-4 w-4" />
-                  Delete
-                </Button>
+                {perms.canDeleteTrip && (
+                  <Button variant="danger" size="sm" onClick={handleDeleteTrip}>
+                    <Trash2 className="h-4 w-4" />
+                    Delete
+                  </Button>
+                )}
               </>
             )}
           </>
@@ -180,7 +179,7 @@ export function TripDetailsPage() {
         <Card className="p-4 sm:p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs text-muted">Budget</span>
-            {canManage && (
+            {perms.canEditBudget && (
               <button
                 type="button"
                 onClick={() => setEditingBudget((v) => !v)}
